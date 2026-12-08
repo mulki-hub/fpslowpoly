@@ -31,17 +31,23 @@
       #rotateWarning { display: flex; }
     }
 
-    /* Crosshair & Info Senjata */
+    /* Crosshair & HUD Atas */
     #crosshair {
       position: fixed; top: 50%; left: 50%; z-index: 10;
-      width: 14px; height: 14px; margin: -7px 0 0 -7px;
+      width: 12px; height: 12px; margin: -6px 0 0 -6px;
       border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 50%;
       pointer-events: none;
     }
-    #weaponBadge {
+    #topHud {
       position: fixed; top: 12px; right: 14px; z-index: 10;
       background: rgba(0, 0, 0, 0.55); color: #fff;
-      padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: bold;
+      padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: bold;
+      text-align: right; line-height: 1.4;
+    }
+    #reloadStatus {
+      display: none; position: fixed; top: 58%; left: 50%; transform: translateX(-50%);
+      z-index: 20; background: rgba(0, 0, 0, 0.7); color: #f1c40f;
+      padding: 5px 12px; border-radius: 6px; font-size: 13px; font-weight: bold;
     }
 
     /* Area Kontrol Sentuh */
@@ -49,13 +55,13 @@
       position: fixed; top: 0; right: 0; width: 55%; height: 100%; z-index: 5;
     }
     #analogBase {
-      position: fixed; bottom: 28px; left: 28px; z-index: 15;
-      width: 115px; height: 115px; border-radius: 50%;
+      position: fixed; bottom: 26px; left: 26px; z-index: 15;
+      width: 112px; height: 112px; border-radius: 50%;
       background: rgba(255, 255, 255, 0.14); border: 2px solid rgba(255, 255, 255, 0.35);
     }
     #analogStick {
       position: absolute; top: 50%; left: 50%;
-      width: 48px; height: 48px; margin: -24px 0 0 -24px;
+      width: 46px; height: 46px; margin: -23px 0 0 -23px;
       border-radius: 50%; background: rgba(255, 255, 255, 0.75);
       pointer-events: none;
     }
@@ -67,20 +73,24 @@
       font-weight: bold; color: #fff; border: 2px solid rgba(255, 255, 255, 0.45);
     }
     #fireBtn {
-      bottom: 32px; right: 32px; width: 84px; height: 84px;
-      background: rgba(231, 76, 60, 0.75); font-size: 14px;
+      bottom: 26px; right: 28px; width: 82px; height: 82px;
+      background: rgba(231, 76, 60, 0.78); font-size: 13px;
     }
-    #fireBtn:active, #fireBtn.active { background: rgba(231, 76, 60, 1); transform: scale(0.95); }
+    #fireBtn.active { background: rgba(231, 76, 60, 1); transform: scale(0.95); }
     #jumpBtn {
-      bottom: 130px; right: 36px; width: 62px; height: 62px;
-      background: rgba(52, 152, 219, 0.65); font-size: 12px;
+      bottom: 122px; right: 34px; width: 58px; height: 58px;
+      background: rgba(52, 152, 219, 0.7); font-size: 11px;
+    }
+    #reloadBtn {
+      bottom: 34px; right: 124px; width: 58px; height: 58px;
+      background: rgba(243, 156, 18, 0.8); font-size: 11px; color: #111;
     }
 
     /* Tombol Ambil / Tukar Senjata */
     #pickupBtn {
-      display: none; position: fixed; bottom: 36px; left: 50%; transform: translateX(-50%);
-      z-index: 25; padding: 12px 22px; border-radius: 10px;
-      background: #f1c40f; color: #111; font-weight: bold; font-size: 14px;
+      display: none; position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%);
+      z-index: 25; padding: 11px 20px; border-radius: 10px;
+      background: #f1c40f; color: #111; font-weight: bold; font-size: 13px;
       border: 2px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
     }
   </style>
@@ -98,24 +108,29 @@
 
   <div id="startScreen">
     <h2>LOW-POLY FPS</h2>
-    <p style="margin-top:8px; font-size:14px; opacity:0.8;">Analog kiri: Jalan &bull; Geser kanan: Bidik &bull; Dekati senjata di tanah untuk ambil</p>
+    <p style="margin-top:8px; font-size:14px; opacity:0.8;">Analog kiri: Jalan &bull; Geser kanan: Bidik &bull; Dekati senjata untuk ambil</p>
     <button id="startBtn">MULAI MAIN</button>
   </div>
 
   <div id="crosshair"></div>
-  <div id="weaponBadge">Senjata: Tangan Kosong</div>
+  <div id="topHud">
+    <div id="weaponText">Senjata: Tangan Kosong</div>
+    <div id="ammoText">Peluru: -</div>
+  </div>
+  <div id="reloadStatus">RELOADING...</div>
 
   <div id="lookZone"></div>
   <div id="analogBase"><div id="analogStick"></div></div>
   <div id="fireBtn" class="actionBtn">TEMBAK</div>
   <div id="jumpBtn" class="actionBtn">LOMPAT</div>
+  <div id="reloadBtn" class="actionBtn">RELOAD</div>
   <button id="pickupBtn">AMBIL SENJATA</button>
 
   <script type="module">
     import * as THREE from 'three';
     import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
-    // Paksa Fullscreen & Kunci Lanskap saat tombol Mulai ditekan
+    // Paksa Fullscreen & Kunci Lanskap
     const startScreen = document.getElementById('startScreen');
     document.getElementById('startBtn').addEventListener('click', async () => {
       startScreen.style.display = 'none';
@@ -126,12 +141,10 @@
         if (screen.orientation && screen.orientation.lock) {
           await screen.orientation.lock('landscape');
         }
-      } catch (e) {
-        console.log('Kunci orientasi otomatis dilewati browser:', e);
-      }
+      } catch (e) {}
     });
 
-    // Setup Scene & Kamera FPS (Urutan rotasi YXZ wajib untuk FPS)
+    // Setup Scene & Kamera
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87b7e8);
     scene.fog = new THREE.Fog(0x87b7e8, 15, 65);
@@ -140,6 +153,10 @@
     camera.rotation.order = 'YXZ';
     camera.position.set(0, 1.7, 7);
     scene.add(camera);
+
+    // Group khusus untuk efek getaran layar saat menembak agar tidak merusak rotasi bidikan
+    const shakeGroup = new THREE.Group();
+    camera.add(shakeGroup);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -176,11 +193,41 @@
       targets.push(box);
     }
 
-    // Loader FBX
+    // Data Senjata & Amunisi
+    const weaponConfig = {
+      hands: { name: 'Tangan Kosong', maxAmmo: null, reloadTime: 0, fireRate: 0.35, shake: 0.015 },
+      glock: { name: 'Glock 19', maxAmmo: 15, reloadTime: 1.1, fireRate: 0.25, shake: 0.035 },
+      akm:   { name: 'AKM', maxAmmo: 30, reloadTime: 1.6, fireRate: 0.12, shake: 0.055 }
+    };
+
+    const ammoState = { glock: 15, akm: 30 };
+    let currentEquip = 'hands';
+    let isReloading = false;
+    let reloadTimer = 0;
+    let shakeIntensity = 0;
+
+    const weaponText = document.getElementById('weaponText');
+    const ammoText = document.getElementById('ammoText');
+    const reloadStatus = document.getElementById('reloadStatus');
+
+    function updateHud() {
+      const cfg = weaponConfig[currentEquip];
+      weaponText.textContent = 'Senjata: ' + cfg.name;
+      if (cfg.maxAmmo === null) {
+        ammoText.textContent = 'Peluru: -';
+      } else {
+        ammoText.textContent = `Peluru: ${ammoState[currentEquip]} / ${cfg.maxAmmo}`;
+      }
+    }
+
+    // Loader FBX dengan skala yang sudah dikecilkan agar proporsional di layar
     const loader = new FBXLoader();
-    const mixers = [];
     const viewModels = { hands: null, glock: null, akm: null };
-    let currentEquip = 'hands'; // 'hands' | 'glock' | 'akm'
+    const baseModelPos = {
+      hands: new THREE.Vector3(0, -0.34, -0.36),
+      glock: new THREE.Vector3(0.14, -0.18, -0.35),
+      akm:   new THREE.Vector3(0.15, -0.20, -0.38)
+    };
 
     function prepMesh(obj) {
       obj.traverse((c) => {
@@ -194,48 +241,48 @@
       });
     }
 
-    // Muat ViewModels (Tangan di kamera)
-    // Rotasi Y = Math.PI / 2 karena di screenshot awal model menghadap ke kiri
-    function loadViewModel(file, key, scale, pos, rot) {
+    // Skala dikecilkan dari 0.015 ke 0.0045 agar tidak memenuhi layar
+    function loadViewModel(file, key, scale, posVec, rotArr) {
       loader.load(file, (obj) => {
         prepMesh(obj);
         obj.scale.setScalar(scale);
-        obj.position.set(...pos);
-        obj.rotation.set(...rot);
-        if (obj.animations && obj.animations.length > 0) {
-          const mixer = new THREE.AnimationMixer(obj);
-          mixer.clipAction(obj.animations[0]).play();
-          mixers.push(mixer);
-        }
+        obj.position.copy(posVec);
+        obj.rotation.set(...rotArr);
         obj.visible = (key === currentEquip);
-        camera.add(obj);
+        shakeGroup.add(obj);
         viewModels[key] = obj;
       });
     }
 
-    loadViewModel('RiggedFpsArms.fbx', 'hands', 0.015, [0, -0.32, -0.45], [0, Math.PI / 2, 0]);
-    loadViewModel('FpsGlock.fbx', 'glock', 0.015, [0.18, -0.26, -0.48], [0, Math.PI / 2, 0]);
-    loadViewModel('FpsAKM.fbx', 'akm', 0.015, [0.2, -0.28, -0.5], [0, Math.PI / 2, 0]);
+    // Tangan kosong sedikit ditundukkan/diarahkan ke bawah depan agar terlihat santai seperti jempol di atas
+    loadViewModel('RiggedFpsArms.fbx', 'hands', 0.0042, baseModelPos.hands, [0.35, Math.PI / 2, 0]);
+    loadViewModel('FpsGlock.fbx', 'glock', 0.0045, baseModelPos.glock, [0, Math.PI / 2, 0]);
+    loadViewModel('FpsAKM.fbx', 'akm', 0.0045, baseModelPos.akm, [0, Math.PI / 2, 0]);
 
     function equipWeapon(type) {
       currentEquip = type;
+      isReloading = false;
+      reloadTimer = 0;
+      reloadStatus.style.display = 'none';
+
       Object.entries(viewModels).forEach(([k, mesh]) => {
-        if (mesh) mesh.visible = (k === type);
+        if (mesh) {
+          mesh.visible = (k === type);
+          mesh.position.copy(baseModelPos[k]);
+        }
       });
-      const label = type === 'hands' ? 'Tangan Kosong' : (type === 'glock' ? 'Glock 19' : 'AKM');
-      document.getElementById('weaponBadge').textContent = 'Senjata: ' + label;
+      updateHud();
     }
 
-    // Senjata Tergeletak di Tanah (Pickup Items)
+    // Senjata Tergeletak di Tanah
     const groundItems = [];
     function spawnGroundWeapon(file, type, name, pos) {
       const holder = new THREE.Group();
       holder.position.set(...pos);
       scene.add(holder);
 
-      // Penanda lingkaran bercahaya di bawah senjata agar mudah terlihat
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.45, 0.6, 24),
+        new THREE.RingGeometry(0.4, 0.54, 24),
         new THREE.MeshBasicMaterial({ color: 0xf1c40f, side: THREE.DoubleSide })
       );
       ring.rotation.x = -Math.PI / 2;
@@ -244,8 +291,8 @@
 
       loader.load(file, (obj) => {
         prepMesh(obj);
-        obj.scale.setScalar(0.015);
-        obj.position.y = 0.35;
+        obj.scale.setScalar(0.0045);
+        obj.position.y = 0.25;
         obj.rotation.z = Math.PI / 2;
         holder.add(obj);
       });
@@ -258,7 +305,7 @@
     spawnGroundWeapon('Glock19.fbx', 'glock', 'Glock 19', [-2.2, 0, 2.5]);
     spawnGroundWeapon('AKM.fbx', 'akm', 'AKM', [2.2, 0, 2.5]);
 
-    // Logika Tombol Ambil / Tukar Senjata
+    // Tombol Ambil / Tukar Senjata
     const pickupBtn = document.getElementById('pickupBtn');
     let nearbyItem = null;
 
@@ -270,12 +317,10 @@
       const prevWeapon = currentEquip;
       const dropPos = nearbyItem.holder.position.clone();
 
-      // Ambil senjata baru
       equipWeapon(nearbyItem.type);
       nearbyItem.active = false;
       nearbyItem.holder.visible = false;
 
-      // Jika sebelumnya pegang senjata lain, jatuhkan di posisi tersebut
       if (prevWeapon === 'glock' || prevWeapon === 'akm') {
         const oldItem = groundItems.find((it) => it.type === prevWeapon);
         if (oldItem) {
@@ -287,8 +332,26 @@
       pickupBtn.style.display = 'none';
     }, { passive: false });
 
+    // Fitur Reload
+    function startReload() {
+      if (isReloading) return;
+      const cfg = weaponConfig[currentEquip];
+      if (cfg.maxAmmo === null) return; // Tangan kosong tidak perlu reload
+      if (ammoState[currentEquip] >= cfg.maxAmmo) return; // Sudah penuh
+
+      isReloading = true;
+      reloadTimer = cfg.reloadTime;
+      reloadStatus.style.display = 'block';
+    }
+
+    document.getElementById('reloadBtn').addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startReload();
+    }, { passive: false });
+
     // ==========================================
-    // KONTROL MULTI-TOUCH (ANALOG + KAMERA + TEMBAK)
+    // KONTROL MULTI-TOUCH (ANALOG + KAMERA + AKSI)
     // ==========================================
     let moveInput = { x: 0, y: 0 };
     let analogTouchId = null;
@@ -344,7 +407,7 @@
       moveInput.y = dy / maxRadius;
     }
 
-    // Geser Kamera Kanan (Touch Identifier Terpisah)
+    // Geser Kamera Kanan
     let lookTouchId = null;
     let lastLookX = 0, lastLookY = 0;
     const lookZone = document.getElementById('lookZone');
@@ -385,9 +448,10 @@
     lookZone.addEventListener('touchend', resetLook);
     lookZone.addEventListener('touchcancel', resetLook);
 
-    // Tombol Tembak & Lompat (Bisa ditekan bersamaan saat analog gerak)
+    // Tombol Tembak & Lompat
     let isFiring = false;
     let fireCooldown = 0;
+    let recoilOffset = 0;
     const fireBtn = document.getElementById('fireBtn');
 
     fireBtn.addEventListener('touchstart', (e) => {
@@ -418,19 +482,29 @@
       }
     }, { passive: false });
 
-    // Fungsi Tembak / Pukul
+    // Fungsi Tembak / Pukul + Getaran Layar
     const raycaster = new THREE.Raycaster();
     function shoot() {
-      const activeObj = viewModels[currentEquip];
-      if (activeObj) {
-        // Efek recoil ringan ke belakang
-        activeObj.position.z += 0.06;
-        setTimeout(() => { if (activeObj) activeObj.position.z -= 0.06; }, 70);
+      const cfg = weaponConfig[currentEquip];
+
+      if (cfg.maxAmmo !== null) {
+        if (ammoState[currentEquip] <= 0) {
+          startReload();
+          return;
+        }
+        ammoState[currentEquip]--;
+        updateHud();
+        if (ammoState[currentEquip] === 0) {
+          startReload();
+        }
       }
 
+      // Trigger getaran layar & recoil senjata
+      shakeIntensity = cfg.shake;
+      recoilOffset = 0.045;
+
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      // Jarak pukul tangan kosong lebih dekat dibanding senjata api
-      raycaster.far = currentEquip === 'hands' ? 2.5 : 100;
+      raycaster.far = currentEquip === 'hands' ? 2.4 : 100;
 
       const hits = raycaster.intersectObjects(targets, false);
       if (hits.length > 0) {
@@ -444,15 +518,15 @@
     const clock = new THREE.Clock();
     const forwardVec = new THREE.Vector3();
     const rightVec = new THREE.Vector3();
+    let bobTimer = 0;
 
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
 
-      mixers.forEach((m) => m.update(dt));
-
       // Gerakan pemain dari analog
-      if (moveInput.x !== 0 || moveInput.y !== 0) {
+      const isMoving = (moveInput.x !== 0 || moveInput.y !== 0);
+      if (isMoving) {
         camera.getWorldDirection(forwardVec);
         forwardVec.y = 0;
         forwardVec.normalize();
@@ -461,6 +535,9 @@
         const speed = 6.5 * dt;
         camera.position.addScaledVector(forwardVec, -moveInput.y * speed);
         camera.position.addScaledVector(rightVec, moveInput.x * speed);
+        bobTimer += dt * 10;
+      } else {
+        bobTimer += dt * 2;
       }
 
       // Gravitasi & Lompat
@@ -472,14 +549,54 @@
         canJump = true;
       }
 
-      // Tembak otomatis (AKM cepat, Glock/Tangan semi)
-      if (fireCooldown > 0) fireCooldown -= dt;
-      if (isFiring && fireCooldown <= 0) {
-        shoot();
-        fireCooldown = currentEquip === 'akm' ? 0.13 : 0.32;
+      // Proses Reload
+      let reloadDrop = 0;
+      if (isReloading) {
+        reloadTimer -= dt;
+        reloadDrop = Math.sin((1 - Math.max(0, reloadTimer / weaponConfig[currentEquip].reloadTime)) * Math.PI) * 0.12;
+        if (reloadTimer <= 0) {
+          isReloading = false;
+          reloadDrop = 0;
+          ammoState[currentEquip] = weaponConfig[currentEquip].maxAmmo;
+          reloadStatus.style.display = 'none';
+          updateHud();
+        }
       }
 
-      // Rotasi senjata di tanah & cek jarak pemain untuk tombol ambil/tukar
+      // Proses Tembak
+      if (fireCooldown > 0) fireCooldown -= dt;
+      if (isFiring && !isReloading && fireCooldown <= 0) {
+        shoot();
+        fireCooldown = weaponConfig[currentEquip].fireRate;
+      }
+
+      // Pemulihan recoil & posisi view-model (termasuk ayunan jalan)
+      recoilOffset = THREE.MathUtils.lerp(recoilOffset, 0, Math.min(1, dt * 18));
+      const activeMesh = viewModels[currentEquip];
+      if (activeMesh) {
+        const base = baseModelPos[currentEquip];
+        const bobAmp = isMoving ? 0.012 : 0.003;
+        activeMesh.position.set(
+          base.x + Math.cos(bobTimer * 0.5) * bobAmp,
+          base.y + Math.abs(Math.sin(bobTimer)) * bobAmp - reloadDrop,
+          base.z + recoilOffset
+        );
+      }
+
+      // Efek Getaran Layar (Screen Shake)
+      if (shakeIntensity > 0.0005) {
+        shakeGroup.position.set(
+          (Math.random() - 0.5) * shakeIntensity,
+          (Math.random() - 0.5) * shakeIntensity,
+          0
+        );
+        shakeIntensity = THREE.MathUtils.lerp(shakeIntensity, 0, Math.min(1, dt * 22));
+      } else {
+        shakeIntensity = 0;
+        shakeGroup.position.set(0, 0, 0);
+      }
+
+      // Cek senjata di tanah untuk tombol ambil/tukar
       nearbyItem = null;
       for (const item of groundItems) {
         if (!item.active) continue;
@@ -511,6 +628,7 @@
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
+    updateHud();
     animate();
   </script>
 </body>
