@@ -161,7 +161,7 @@
       msgBanner.style.color = color;
       msgBanner.style.display = 'block';
       clearTimeout(bannerTimer);
-      bannerTimer = setTimeout(() => { msgBanner.style.display = 'none'; }, 1500);
+      bannerTimer = setTimeout(() => { msgBanner.style.display = 'none'; }, 1400);
     }
 
     let motionReady = false, baseYaw = null, basePitch = null, tiltX = 0;
@@ -183,8 +183,9 @@
       try {
         const video = document.getElementById('camVideo');
         if (!video.srcObject) {
+          // Resolusi ringan agar kamera tidak bikin HP lag / gelap
           video.srcObject = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' } },
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
             audio: false
           });
         }
@@ -202,10 +203,10 @@
     const shakeGroup = new THREE.Group();
     camera.add(shakeGroup);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' });
     renderer.setClearColor(0x000000, 0);
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     document.body.appendChild(renderer.domElement);
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
@@ -232,7 +233,6 @@
       tracerTimer = 0.06;
     }
 
-    // Geser ke kiri (-0.065) agar posisi pistol lebih ke tengah-bawah layar
     const basePistolPos = new THREE.Vector3(-0.065, -0.185, -0.34);
     let pistol = null, mixer = null, actions = {}, reloadClip = null;
 
@@ -273,11 +273,11 @@
     window.addEventListener('deviceorientation', (e) => {
       if (!motionReady || e.alpha === null || e.beta === null || e.gamma === null) return;
       if (baseYaw === null) { baseYaw = e.alpha; basePitch = e.gamma; }
-      camera.rotation.y = THREE.MathUtils.lerp(camera.rotation.y, THREE.MathUtils.degToRad(angleDiff(baseYaw, e.alpha)), 0.22);
+      camera.rotation.y = THREE.MathUtils.lerp(camera.rotation.y, THREE.MathUtils.degToRad(angleDiff(baseYaw, e.alpha)), 0.25);
       camera.rotation.x = THREE.MathUtils.lerp(
         camera.rotation.x,
         THREE.MathUtils.clamp(THREE.MathUtils.degToRad(angleDiff(e.gamma, basePitch)), -Math.PI / 2.3, Math.PI / 2.3),
-        0.22
+        0.25
       );
       tiltX = Math.abs(e.beta) > 10 ? (e.beta > 0 ? 1 : -1) * THREE.MathUtils.clamp((Math.abs(e.beta) - 10) / 25, 0, 1) : 0;
     });
@@ -303,11 +303,17 @@
 
     document.getElementById('reloadBtn').addEventListener('touchstart', (e) => { e.preventDefault(); startReload(); }, { passive: false });
 
-    // Firebase Multiplayer
+    // ========================================================
+    // FIREBASE MULTIPLAYER + HITBOX RED LINE + SMOOTH LERP
+    // ========================================================
     const myId = 'P_' + Math.random().toString(36).slice(2, 9);
-    let roomCode = null, isHost = false, pollHandle = null, inGame = false;
-    const remotePlayers = {};
+    let roomCode = null, isHost = false, pollHandle = null, inGame = false, isFetching = false, lastPush = 0;
+    const remotePlayers = {}; // id -> { mesh, targetPos, targetYaw }
     const processedHits = new Set();
+
+    const hitboxGeo = new THREE.BoxGeometry(1.5, 1.9, 1.5);
+    const redLineGeo = new THREE.EdgesGeometry(hitboxGeo);
+    const redLineMat = new THREE.LineBasicMaterial({ color: 0xff2a2a });
 
     const makeShortCode = () => {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -329,45 +335,62 @@
     function ensureRemoteAvatar(id, p) {
       if (!id || id === myId) return null;
       if (!remotePlayers[id]) {
-        // Hitbox cukup besar agar lebih mudah kena di layar HP
+        // Hitbox transparan + garis tepi merah (red line) agar jelas saat kamera menyala
         const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(1.6, 2.0, 1.6),
-          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true, transparent: true, opacity: 0.75 })
+          hitboxGeo,
+          new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.14, depthWrite: false })
         );
+        const redOutline = new THREE.LineSegments(redLineGeo, redLineMat);
+        mesh.add(redOutline);
         mesh.userData.playerId = id;
+
+        const initX = p.x ?? 0;
+        const initY = p.y ?? 1.7;
+        const initZ = p.z ?? -1.5;
+        mesh.position.set(initX, initY, initZ);
         scene.add(mesh);
-        remotePlayers[id] = mesh;
+
+        remotePlayers[id] = {
+          mesh,
+          targetPos: new THREE.Vector3(initX, initY, initZ),
+          targetYaw: p.yaw ?? 0
+        };
       }
-      const m = remotePlayers[id];
-      m.position.set(p.x ?? 0, p.y ?? 1.7, p.z ?? -2.5);
-      m.rotation.y = p.yaw ?? 0;
-      return m;
+      const entry = remotePlayers[id];
+      entry.targetPos.set(p.x ?? entry.targetPos.x, p.y ?? entry.targetPos.y, p.z ?? entry.targetPos.z);
+      entry.targetYaw = p.yaw ?? entry.targetYaw;
+      return entry.mesh;
     }
 
     function clearRemoteAvatars() {
       Object.keys(remotePlayers).forEach((id) => {
-        scene.remove(remotePlayers[id]);
+        scene.remove(remotePlayers[id].mesh);
         delete remotePlayers[id];
       });
     }
 
     async function pollRoom() {
-      if (!roomCode) return;
+      if (!roomCode || isFetching) return;
+      isFetching = true;
       try {
-        await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PATCH', {
-          x: Number(camera.position.x.toFixed(2)),
-          y: Number(camera.position.y.toFixed(2)),
-          z: Number(camera.position.z.toFixed(2)),
-          yaw: Number(camera.rotation.y.toFixed(3)),
-          ts: Date.now()
-        });
+        const now = Date.now();
+        // Kirim posisi kita setiap ~240ms agar tidak membanjiri koneksi HP
+        if (now - lastPush >= 240) {
+          lastPush = now;
+          await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PATCH', {
+            x: Number(camera.position.x.toFixed(2)),
+            y: Number(camera.position.y.toFixed(2)),
+            z: Number(camera.position.z.toFixed(2)),
+            yaw: Number(camera.rotation.y.toFixed(3)),
+            ts: now
+          });
+        }
 
         const roomData = await fbFetch(`rooms/${roomCode}`);
         if (!roomData) return;
 
         const players = roomData.players || {};
-        const now = Date.now();
-        const activeIds = Object.keys(players).filter((id) => now - (players[id]?.ts || 0) < 12000);
+        const activeIds = Object.keys(players).filter((id) => Date.now() - (players[id]?.ts || 0) < 15000);
 
         playerListText.textContent = `Pemain di room: ${activeIds.length}`;
         if (activeIds.length >= 2) {
@@ -383,7 +406,7 @@
         });
         Object.keys(remotePlayers).forEach((id) => {
           if (!activeIds.includes(id)) {
-            scene.remove(remotePlayers[id]);
+            scene.remove(remotePlayers[id].mesh);
             delete remotePlayers[id];
           }
         });
@@ -412,18 +435,23 @@
             fbFetch(`rooms/${roomCode}/hits/${myId}/${hitKey}`, 'DELETE').catch(() => {});
           }
         }
-      } catch {}
+      } catch {} finally {
+        isFetching = false;
+      }
     }
 
     function startSyncLoop() {
       if (pollHandle) clearInterval(pollHandle);
-      pollHandle = setInterval(pollRoom, 180);
+      lastPush = 0;
+      pollRoom();
+      pollHandle = setInterval(pollRoom, 220);
     }
 
     function stopSyncLoop() {
       if (pollHandle) clearInterval(pollHandle);
       pollHandle = null;
       inGame = false;
+      isFetching = false;
       clearRemoteAvatars();
       processedHits.clear();
     }
@@ -436,7 +464,7 @@
       await setupDeviceAndCamera();
       isHost = true;
       inGame = false;
-      camera.position.set(0, 1.7, 3);
+      camera.position.set(0, 1.7, 2.5);
       roomCode = makeShortCode();
       menuStatus.textContent = 'Membuat room di Firebase...';
 
@@ -445,7 +473,7 @@
           hostId: myId,
           started: false,
           players: {
-            [myId]: { x: 0, y: 1.7, z: 3, yaw: 0, ts: Date.now() }
+            [myId]: { x: 0, y: 1.7, z: 2.5, yaw: 0, ts: Date.now() }
           }
         });
         roomCodeBadge.textContent = roomCode;
@@ -473,10 +501,10 @@
         }
         isHost = false;
         inGame = false;
-        camera.position.set(0, 1.7, -2.5);
+        camera.position.set(0, 1.7, -1.5);
         roomCode = code;
         await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PUT', {
-          x: 0, y: 1.7, z: -2.5, yaw: 0, ts: Date.now()
+          x: 0, y: 1.7, z: -1.5, yaw: 0, ts: Date.now()
         });
 
         roomCodeBadge.textContent = roomCode;
@@ -532,27 +560,24 @@
     const toEnemy = new THREE.Vector3();
 
     function findHitEnemy() {
-      const entries = Object.entries(remotePlayers);
+      const entries = Object.values(remotePlayers);
       if (entries.length === 0) return null;
 
-      // 1. Cek raycast langsung dari tengah crosshair
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      const meshes = entries.map(([, m]) => m);
+      const meshes = entries.map((e) => e.mesh);
       const directHits = raycaster.intersectObjects(meshes, false);
       if (directHits.length > 0) {
         return { id: directHits[0].object.userData.playerId, point: directHits[0].point };
       }
 
-      // 2. Fallback: jika arah bidikan kamera cukup dekat ke arah avatar musuh di ruang 3D
       camera.getWorldDirection(camDir);
-      for (const [id, m] of entries) {
-        toEnemy.subVectors(m.position, camera.position);
+      for (const e of entries) {
+        toEnemy.subVectors(e.mesh.position, camera.position);
         const dist = toEnemy.length();
-        if (dist > 0.1 && dist < 25) {
+        if (dist > 0.1 && dist < 30) {
           toEnemy.normalize();
-          const angle = camDir.angleTo(toEnemy);
-          if (angle < 0.28) { // toleransi bidik ~16 derajat
-            return { id, point: m.position.clone() };
+          if (camDir.angleTo(toEnemy) < 0.32) {
+            return { id: e.mesh.userData.playerId, point: e.mesh.position.clone() };
           }
         }
       }
@@ -592,6 +617,12 @@
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       if (mixer) mixer.update(dt);
+
+      // Haluskan perpindahan posisi musuh agar tidak patah-patah / delay parah
+      Object.values(remotePlayers).forEach((e) => {
+        e.mesh.position.lerp(e.targetPos, Math.min(1, dt * 12));
+        e.mesh.rotation.y = THREE.MathUtils.lerp(e.mesh.rotation.y, e.targetYaw, Math.min(1, dt * 12));
+      });
 
       if (Math.abs(tiltX) > 0.05) {
         rightVec.set(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), camera.rotation.y).normalize();
