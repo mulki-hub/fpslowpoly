@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Live Camera FPS Duel</title>
+  <title>Live Camera FPS Multiplayer</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: sans-serif; touch-action: none; }
@@ -33,10 +33,11 @@
       user-select: text; -webkit-user-select: text;
     }
     #roomCodeBadge {
-      font-size: 22px; font-weight: bold; letter-spacing: 2px;
-      background: rgba(255,255,255,0.12); padding: 10px 18px; border-radius: 10px;
+      font-size: 24px; font-weight: bold; letter-spacing: 3px;
+      background: rgba(255,255,255,0.12); padding: 10px 20px; border-radius: 10px;
     }
     #connBadge { font-size: 13px; font-weight: bold; color: #f1c40f; }
+    #playerListText { font-size: 12px; color: #bdc3c7; }
 
     #rotateWarning {
       display: none; position: fixed; inset: 0; z-index: 200; background: #111; color: #fff;
@@ -80,7 +81,6 @@
       }
     }
   </script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
   <div id="rotateWarning">Putar HP ke posisi Lanskap (Miring) untuk bermain</div>
@@ -95,7 +95,7 @@
       <button id="openJoinBtn" class="btn btn-green">Gabung Room</button>
     </div>
     <div id="joinBox">
-      <input id="codeInput" type="text" maxlength="10" placeholder="KODE" />
+      <input id="codeInput" type="text" maxlength="8" placeholder="KODE" />
       <button id="confirmJoinBtn" class="btn btn-green" style="padding:10px 16px;">Masuk</button>
     </div>
     <div id="menuStatus" style="font-size:12px; color:#f1c40f; min-height:18px;"></div>
@@ -104,12 +104,13 @@
   <!-- 2. WAITING ROOM -->
   <div id="roomScreen" class="screen">
     <div style="font-size:13px; opacity:0.8;">KODE ROOM</div>
-    <div id="roomCodeBadge">------</div>
+    <div id="roomCodeBadge">----</div>
     <div style="display:flex; gap:8px;">
       <button id="copyCodeBtn" class="btn btn-gold" style="padding:8px 16px; font-size:13px;">Salin Kode</button>
       <button id="backMenuBtn" class="btn" style="background:#555; color:#fff; padding:8px 14px; font-size:13px;">Keluar</button>
     </div>
-    <div id="connBadge">Menunggu koneksi teman...</div>
+    <div id="connBadge">Menghubungkan...</div>
+    <div id="playerListText">Pemain di room: 1</div>
     <button id="startGameBtn" class="btn btn-green" style="display:none; margin-top:6px;">MULAI GAME</button>
     <div id="waitHostText" style="display:none; font-size:13px; color:#a3e4d7;">Menunggu Host menekan Mulai Game...</div>
   </div>
@@ -117,7 +118,7 @@
   <!-- 3. GAME HUD -->
   <div id="gameHud">
     <div id="crosshair"></div>
-    <div id="topLeftHud">Terhubung</div>
+    <div id="topLeftHud">Room: ----</div>
     <div id="topRightHud">
       <div id="hpHud">HP: 100</div>
       <div id="ammoHud">Peluru: 15 / 15</div>
@@ -132,6 +133,8 @@
     import * as THREE from 'three';
     import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
+    const DB_URL = 'https://bubleapp-a72fd-default-rtdb.asia-southeast1.firebasedatabase.app';
+
     const screens = {
       menu: document.getElementById('menuScreen'),
       room: document.getElementById('roomScreen'),
@@ -145,9 +148,11 @@
 
     const menuStatus = document.getElementById('menuStatus');
     const connBadge = document.getElementById('connBadge');
+    const playerListText = document.getElementById('playerListText');
     const roomCodeBadge = document.getElementById('roomCodeBadge');
     const startGameBtn = document.getElementById('startGameBtn');
     const waitHostText = document.getElementById('waitHostText');
+    const topLeftHud = document.getElementById('topLeftHud');
     const msgBanner = document.getElementById('msgBanner');
 
     let bannerTimer = null;
@@ -209,7 +214,6 @@
     dirLight.position.set(6, 14, 8);
     scene.add(dirLight);
 
-    // Muzzle flash (kilatan laras) & garis efek tembakan
     const muzzleFlash = new THREE.Mesh(
       new THREE.SphereGeometry(0.035, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xffd24c, transparent: true, opacity: 0.95 })
@@ -229,7 +233,6 @@
       tracerTimer = 0.06;
     }
 
-    // Posisi pistol di tengah-bawah layar (mendekati x=0, pas di bawah crosshair)
     const basePistolPos = new THREE.Vector3(0.01, -0.155, -0.32);
     let pistol = null, mixer = null, actions = {}, reloadClip = null;
 
@@ -266,7 +269,6 @@
       actions[name].reset().setEffectiveWeight(1).fadeIn(0.04).play();
     }
 
-    // Sensor gerak HP
     const angleDiff = (a, b) => ((a - b + 540) % 360) - 180;
     window.addEventListener('deviceorientation', (e) => {
       if (!motionReady || e.alpha === null || e.beta === null || e.gamma === null) return;
@@ -280,7 +282,6 @@
       tiltX = Math.abs(e.beta) > 10 ? (e.beta > 0 ? 1 : -1) * THREE.MathUtils.clamp((Math.abs(e.beta) - 10) / 25, 0, 1) : 0;
     });
 
-    // Ammo, Reload & HP (-5 HP per tembakan kena)
     const maxAmmo = 15, damagePerShot = 5;
     let ammo = maxAmmo, myHp = 100, isReloading = false, reloadTimer = 0, shake = 0, recoilZ = 0;
 
@@ -302,9 +303,14 @@
 
     document.getElementById('reloadBtn').addEventListener('touchstart', (e) => { e.preventDefault(); startReload(); }, { passive: false });
 
-    // PeerJS: Buat Room, Gabung Room, Otomatis Pindah Room Saat Terhubung & Mulai Bareng
-    let peer = null, activeConn = null, isHost = false, enemyMesh = null;
-    const PREFIX = 'FPSD-';
+    // ========================================================
+    // FIREBASE REALTIME DATABASE MULTIPLAYER
+    // ========================================================
+    const myId = 'P_' + Math.random().toString(36).slice(2, 9);
+    let roomCode = null, isHost = false, pollHandle = null, inGame = false;
+    const remotePlayers = {}; // id -> mesh
+    const processedHits = new Set();
+
     const makeShortCode = () => {
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
       let out = '';
@@ -312,61 +318,119 @@
       return out;
     };
 
-    function ensureEnemy(x = 0, y = 1.6, z = -3.5) {
-      if (enemyMesh) return enemyMesh;
-      enemyMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 1.7, 1.1),
-        new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true, transparent: true, opacity: 0.8 })
-      );
-      enemyMesh.position.set(x, y, z);
-      scene.add(enemyMesh);
-      return enemyMesh;
+    async function fbFetch(path, method = 'GET', body = undefined) {
+      const res = await fetch(`${DB_URL}/${path}.json`, {
+        method,
+        headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+        body: body !== undefined ? JSON.stringify(body) : undefined
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
     }
 
-    function bindConnection(conn) {
-      activeConn = conn;
-      connBadge.textContent = 'Menghubungkan jalur data...';
+    function ensureRemoteAvatar(id, p) {
+      if (!id || id === myId) return null;
+      if (!remotePlayers[id]) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 1.7, 1.1),
+          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true, transparent: true, opacity: 0.82 })
+        );
+        mesh.userData.playerId = id;
+        scene.add(mesh);
+        remotePlayers[id] = mesh;
+      }
+      const m = remotePlayers[id];
+      m.position.set(p.x ?? 0, p.y ?? 1.7, p.z ?? -3.5);
+      m.rotation.y = p.yaw ?? 0;
+      return m;
+    }
 
-      conn.on('open', () => {
-        // Koneksi data benar-benar terbuka di kedua sisi -> pindah ke halaman Room
-        connBadge.textContent = 'Terhubung! (Hijau)';
-        connBadge.style.color = '#2ecc71';
-        ensureEnemy();
-        showScreen('room');
-
-        if (isHost) {
-          startGameBtn.style.display = 'inline-block';
-          waitHostText.style.display = 'none';
-        } else {
-          startGameBtn.style.display = 'none';
-          waitHostText.style.display = 'block';
-        }
+    function clearRemoteAvatars() {
+      Object.keys(remotePlayers).forEach((id) => {
+        scene.remove(remotePlayers[id]);
+        delete remotePlayers[id];
       });
+    }
 
-      conn.on('data', (msg) => {
-        if (msg.type === 'start_game') {
+    async function pollRoom() {
+      if (!roomCode) return;
+      try {
+        // Kirim posisi kita sendiri
+        await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PATCH', {
+          x: Number(camera.position.x.toFixed(2)),
+          y: Number(camera.position.y.toFixed(2)),
+          z: Number(camera.position.z.toFixed(2)),
+          yaw: Number(camera.rotation.y.toFixed(3)),
+          ts: Date.now()
+        });
+
+        const roomData = await fbFetch(`rooms/${roomCode}`);
+        if (!roomData) return;
+
+        const players = roomData.players || {};
+        const now = Date.now();
+        const activeIds = Object.keys(players).filter((id) => now - (players[id]?.ts || 0) < 12000);
+
+        playerListText.textContent = `Pemain di room: ${activeIds.length}`;
+        if (activeIds.length >= 2) {
+          connBadge.textContent = 'Terhubung!';
+          connBadge.style.color = '#2ecc71';
+        } else {
+          connBadge.textContent = 'Menunggu teman masuk...';
+          connBadge.style.color = '#f1c40f';
+        }
+
+        // Update avatar pemain lain
+        activeIds.forEach((id) => {
+          if (id !== myId) ensureRemoteAvatar(id, players[id]);
+        });
+        Object.keys(remotePlayers).forEach((id) => {
+          if (!activeIds.includes(id)) {
+            scene.remove(remotePlayers[id]);
+            delete remotePlayers[id];
+          }
+        });
+
+        // Cek apakah Host sudah memulai game
+        if (roomData.started && !inGame) {
+          inGame = true;
+          topLeftHud.textContent = `Room: ${roomCode}`;
           showScreen('game');
-        } else if (msg.type === 'state') {
-          const m = ensureEnemy(msg.x, msg.y, msg.z);
-          m.position.set(msg.x, msg.y, msg.z);
-          m.rotation.y = msg.yaw;
-        } else if (msg.type === 'hit') {
-          myHp = Math.max(0, myHp - (msg.dmg || damagePerShot));
-          shake = 0.05;
-          refreshHud();
-          showMsg(`Kena tembak! -${msg.dmg || damagePerShot} HP`);
-          if (myHp === 0) {
-            showMsg('HP habis! Respawn 100 HP');
-            myHp = 100;
+        }
+
+        // Cek apakah ada tembakan yang mengenai kita
+        const hits = roomData.hits?.[myId];
+        if (hits) {
+          for (const [hitKey, hitInfo] of Object.entries(hits)) {
+            if (processedHits.has(hitKey)) continue;
+            processedHits.add(hitKey);
+            const dmg = hitInfo?.dmg || damagePerShot;
+            myHp = Math.max(0, myHp - dmg);
+            shake = 0.05;
             refreshHud();
+            showMsg(`Kena tembak! -${dmg} HP`);
+            if (myHp === 0) {
+              showMsg('HP habis! Respawn 100 HP');
+              myHp = 100;
+              refreshHud();
+            }
+            fbFetch(`rooms/${roomCode}/hits/${myId}/${hitKey}`, 'DELETE').catch(() => {});
           }
         }
-      });
+      } catch {}
+    }
 
-      conn.on('close', () => {
-        connBadge.textContent = 'Koneksi terputus';
-        connBadge.style.color = '#ff6b6b';
-      });
+    function startSyncLoop() {
+      if (pollHandle) clearInterval(pollHandle);
+      pollHandle = setInterval(pollRoom, 180);
+    }
+
+    function stopSyncLoop() {
+      if (pollHandle) clearInterval(pollHandle);
+      pollHandle = null;
+      inGame = false;
+      clearRemoteAvatars();
+      processedHits.clear();
     }
 
     document.getElementById('openJoinBtn').addEventListener('click', () => {
@@ -376,41 +440,59 @@
     document.getElementById('createRoomBtn').addEventListener('click', async () => {
       await setupDeviceAndCamera();
       isHost = true;
-      const shortCode = makeShortCode();
-      menuStatus.textContent = 'Membuat room...';
-      if (peer) peer.destroy();
-      peer = new Peer(PREFIX + shortCode);
+      inGame = false;
+      roomCode = makeShortCode();
+      menuStatus.textContent = 'Membuat room di Firebase...';
 
-      peer.on('open', () => {
-        roomCodeBadge.textContent = shortCode;
-        connBadge.textContent = 'Menunggu teman gabung...';
-        connBadge.style.color = '#f1c40f';
-        startGameBtn.style.display = 'none';
+      try {
+        await fbFetch(`rooms/${roomCode}`, 'PUT', {
+          hostId: myId,
+          started: false,
+          players: {
+            [myId]: { x: 0, y: 1.7, z: 4, yaw: 0, ts: Date.now() }
+          }
+        });
+        roomCodeBadge.textContent = roomCode;
+        startGameBtn.style.display = 'inline-block';
         waitHostText.style.display = 'none';
         menuStatus.textContent = '';
         showScreen('room');
-      });
-
-      peer.on('connection', (conn) => bindConnection(conn));
-      peer.on('error', () => { menuStatus.textContent = 'Gagal membuat room, coba lagi'; });
+        startSyncLoop();
+      } catch {
+        menuStatus.textContent = 'Gagal konek Firebase (cek Rules database)';
+      }
     });
 
     document.getElementById('confirmJoinBtn').addEventListener('click', async () => {
       const code = document.getElementById('codeInput').value.trim().toUpperCase();
       if (!code) return (menuStatus.textContent = 'Masukkan kode room dulu');
       await setupDeviceAndCamera();
-      isHost = false;
-      roomCodeBadge.textContent = code;
-      menuStatus.textContent = 'Menghubungkan ke room...';
+      menuStatus.textContent = 'Mencari room...';
 
-      if (peer) peer.destroy();
-      peer = new Peer();
+      try {
+        const existing = await fbFetch(`rooms/${code}`);
+        if (!existing) {
+          menuStatus.textContent = 'Kode room tidak ditemukan';
+          return;
+        }
+        isHost = false;
+        inGame = false;
+        roomCode = code;
+        await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PUT', {
+          x: 0, y: 1.7, z: 4, yaw: 0, ts: Date.now()
+        });
 
-      peer.on('open', () => {
-        const conn = peer.connect(PREFIX + code, { reliable: true });
-        bindConnection(conn);
-      });
-      peer.on('error', () => { menuStatus.textContent = 'Kode tidak ditemukan / gagal sambung'; });
+        roomCodeBadge.textContent = roomCode;
+        connBadge.textContent = 'Terhubung!';
+        connBadge.style.color = '#2ecc71';
+        startGameBtn.style.display = 'none';
+        waitHostText.style.display = 'block';
+        menuStatus.textContent = '';
+        showScreen('room');
+        startSyncLoop();
+      } catch {
+        menuStatus.textContent = 'Gagal gabung (cek Rules database)';
+      }
     });
 
     document.getElementById('copyCodeBtn').addEventListener('click', async () => {
@@ -418,14 +500,20 @@
       showMsg('Kode disalin: ' + roomCodeBadge.textContent);
     });
 
-    startGameBtn.addEventListener('click', () => {
-      if (activeConn?.open) activeConn.send({ type: 'start_game' });
+    startGameBtn.addEventListener('click', async () => {
+      if (!roomCode) return;
+      inGame = true;
+      topLeftHud.textContent = `Room: ${roomCode}`;
       showScreen('game');
+      await fbFetch(`rooms/${roomCode}/started`, 'PUT', true).catch(() => {});
     });
 
-    document.getElementById('backMenuBtn').addEventListener('click', () => {
-      if (activeConn) activeConn.close();
-      if (peer) peer.destroy();
+    document.getElementById('backMenuBtn').addEventListener('click', async () => {
+      if (roomCode) {
+        await fbFetch(`rooms/${roomCode}/players/${myId}`, 'DELETE').catch(() => {});
+      }
+      stopSyncLoop();
+      roomCode = null;
       showScreen('menu');
     });
 
@@ -457,19 +545,25 @@
       setTimeout(() => { muzzleFlash.visible = false; }, 45);
 
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      const hits = enemyMesh ? raycaster.intersectObject(enemyMesh, false) : [];
+      const enemyMeshes = Object.values(remotePlayers);
+      const hits = raycaster.intersectObjects(enemyMeshes, false);
       const endPt = hits.length > 0 ? hits[0].point : raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 18);
       spawnTracer(endPt);
 
-      if (hits.length > 0 && activeConn?.open) {
-        activeConn.send({ type: 'hit', dmg: damagePerShot });
+      if (hits.length > 0 && roomCode) {
+        const targetId = hits[0].object.userData.playerId;
+        const hitId = 'H_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        fbFetch(`rooms/${roomCode}/hits/${targetId}/${hitId}`, 'PUT', {
+          from: myId,
+          dmg: damagePerShot
+        }).catch(() => {});
         showMsg(`Kena! -${damagePerShot} HP`);
       }
     }
 
     // Loop Utama
     const clock = new THREE.Clock(), rightVec = new THREE.Vector3();
-    let bob = 0, syncTimer = 0;
+    let bob = 0;
 
     function animate() {
       requestAnimationFrame(animate);
@@ -515,11 +609,6 @@
       } else {
         shake = 0;
         shakeGroup.position.set(0, 0, 0);
-      }
-
-      if ((syncTimer += dt) >= 0.1 && activeConn?.open) {
-        syncTimer = 0;
-        activeConn.send({ type: 'state', x: camera.position.x, y: camera.position.y, z: camera.position.z, yaw: camera.rotation.y });
       }
 
       renderer.render(scene, camera);
