@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Live Camera FPS (Motion + PeerJS)</title>
+  <title>Live Camera FPS Pistol Duel</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     html, body {
@@ -93,12 +93,6 @@
       bottom: 32px; right: 120px; width: 56px; height: 56px;
       background: rgba(243, 156, 18, 0.9); font-size: 11px; color: #111;
     }
-    #pickupBtn {
-      display: none; position: fixed; bottom: 32px; left: 32px;
-      z-index: 26; padding: 11px 18px; border-radius: 10px;
-      background: #f1c40f; color: #111; font-weight: bold; font-size: 13px;
-      border: 2px solid #fff;
-    }
   </style>
   <script type="importmap">
     {
@@ -114,9 +108,9 @@
   <div id="rotateWarning">Putar HP ke posisi Lanskap (Miring) untuk bermain</div>
 
   <div id="startScreen">
-    <h2>LIVE CAMERA FPS (MOTION + PEERJS)</h2>
+    <h2>LIVE CAMERA PISTOL DUEL</h2>
     <p style="margin-top:8px; font-size:13px; opacity:0.85; max-width:420px;">
-      Arahkan & gerakkan HP untuk membidik dan bergeser. Main bareng teman lewat kode PeerJS.
+      Arahkan & gerakkan HP untuk membidik. 1 tembakan ke teman mengurangi 5 HP.
     </p>
     <button id="startBtn">MULAI MAIN</button>
   </div>
@@ -133,8 +127,8 @@
 
   <div id="topHud">
     <div id="hpText">HP: 100</div>
-    <div id="weaponText">Senjata: Tangan Kosong</div>
-    <div id="ammoText">Peluru: -</div>
+    <div id="weaponText">Senjata: Glock 19</div>
+    <div id="ammoText">Peluru: 15 / 15</div>
     <div id="animDebug">Animasi: memuat...</div>
   </div>
 
@@ -144,7 +138,6 @@
   <div id="fireBtn" class="actionBtn">TEMBAK</div>
   <div id="jumpBtn" class="actionBtn">LOMPAT</div>
   <div id="reloadBtn" class="actionBtn">RELOAD</div>
-  <button id="pickupBtn">AMBIL SENJATA</button>
 
   <script type="module">
     import * as THREE from 'three';
@@ -213,23 +206,9 @@
     dirLight.position.set(8, 16, 10);
     scene.add(dirLight);
 
-    // Target latihan
-    const targets = [];
-    const targetGeo = new THREE.BoxGeometry(1.0, 1.2, 1.0);
-    for (let i = 0; i < 4; i++) {
-      const box = new THREE.Mesh(
-        targetGeo,
-        new THREE.MeshStandardMaterial({ color: 0xe74c3c, flatShading: true, transparent: true, opacity: 0.85 })
-      );
-      box.position.set((i - 1.5) * 3, 1.2, -7);
-      scene.add(box);
-      targets.push(box);
-    }
-
-    // Sensor gerak HP (orientasi kompas/kemiringan di mode lanskap)
+    // Sensor gerak HP
     function angleDiff(a, b) {
-      let d = ((a - b + 540) % 360) - 180;
-      return d;
+      return ((a - b + 540) % 360) - 180;
     }
 
     window.addEventListener('deviceorientation', (e) => {
@@ -242,7 +221,6 @@
       }
 
       const deltaYaw = THREE.MathUtils.degToRad(angleDiff(baseYaw, e.alpha));
-      // Di posisi lanskap, gamma merepresentasikan anggukan atas/bawah
       const deltaPitch = THREE.MathUtils.degToRad(angleDiff(e.gamma, basePitch));
 
       camera.rotation.y = THREE.MathUtils.lerp(camera.rotation.y, deltaYaw, 0.22);
@@ -252,7 +230,6 @@
         0.22
       );
 
-      // Kemiringan beta dipakai untuk geser kiri/kanan ringan saat HP dimiringkan
       const deadzone = 10;
       if (Math.abs(e.beta) > deadzone) {
         const clamped = THREE.MathUtils.clamp((Math.abs(e.beta) - deadzone) / 25, 0, 1);
@@ -262,21 +239,19 @@
       }
     });
 
-    // Konfigurasi senjata
-    const weaponConfig = {
-      hands: { name: 'Tangan Kosong', maxAmmo: null, reloadTime: 0, fireRate: 0.45, shake: 0.015, dmg: 15 },
-      glock: { name: 'Glock 19', maxAmmo: 15, reloadTime: 1.4, fireRate: 0.28, shake: 0.032, dmg: 25 },
-      akm:   { name: 'AKM', maxAmmo: 30, reloadTime: 2.0, fireRate: 0.13, shake: 0.05, dmg: 20 }
-    };
-    const ammoState = { glock: 15, akm: 30 };
-    let currentEquip = 'hands';
+    // Status pistol & HP (1 tembakan = -5 HP)
+    const maxAmmo = 15;
+    const reloadTime = 1.4;
+    const fireRate = 0.26;
+    const damagePerShot = 5;
+
+    let ammo = maxAmmo;
     let myHp = 100;
     let isReloading = false;
     let reloadTimer = 0;
     let shakeIntensity = 0;
 
     const hpText = document.getElementById('hpText');
-    const weaponText = document.getElementById('weaponText');
     const ammoText = document.getElementById('ammoText');
     const animDebug = document.getElementById('animDebug');
     const reloadStatus = document.getElementById('reloadStatus');
@@ -291,25 +266,14 @@
     }
 
     function updateHud() {
-      const cfg = weaponConfig[currentEquip];
       hpText.textContent = `HP: ${myHp}`;
-      weaponText.textContent = 'Senjata: ' + cfg.name;
-      ammoText.textContent = cfg.maxAmmo === null ? 'Peluru: -' : `Peluru: ${ammoState[currentEquip]} / ${cfg.maxAmmo}`;
-
-      const vm = viewModels[currentEquip];
-      animDebug.textContent = (vm && vm.clipNames.length > 0)
-        ? 'Klip: ' + vm.clipNames.join(', ')
-        : 'Klip: -';
+      ammoText.textContent = `Peluru: ${ammo} / ${maxAmmo}`;
     }
 
-    // Loader FBX + Animasi Bawaan
+    // Muat FpsGlock.fbx saja dengan ukuran lengan agak kecil di tengah-bawah layar
     const loader = new FBXLoader();
-    const viewModels = { hands: null, glock: null, akm: null };
-    const baseModelPos = {
-      hands: new THREE.Vector3(0.0, -0.26, -0.32),
-      glock: new THREE.Vector3(0.03, -0.17, -0.30),
-      akm:   new THREE.Vector3(0.04, -0.18, -0.32)
-    };
+    const basePistolPos = new THREE.Vector3(0.02, -0.165, -0.31);
+    let pistolVm = null;
 
     function prepMesh(obj) {
       obj.traverse((c) => {
@@ -328,154 +292,70 @@
       return null;
     }
 
-    function loadViewModel(file, key, scale, posVec, rotArr) {
-      loader.load(file, (obj) => {
-        prepMesh(obj);
-        obj.scale.setScalar(scale);
-        obj.position.copy(posVec);
-        obj.rotation.set(...rotArr);
-        obj.visible = (key === currentEquip);
-        shakeGroup.add(obj);
+    loader.load('FpsGlock.fbx', (obj) => {
+      prepMesh(obj);
+      // Ukuran lengan & pistol dikecilkan sedikit dari referensi agar pas & tidak terlalu besar
+      obj.scale.setScalar(0.0028);
+      obj.position.copy(basePistolPos);
+      obj.rotation.set(0, Math.PI / 2, 0);
+      shakeGroup.add(obj);
 
-        const mixer = new THREE.AnimationMixer(obj);
-        const clips = obj.animations || [];
-        const clipNames = clips.map((c) => c.name);
+      const mixer = new THREE.AnimationMixer(obj);
+      const clips = obj.animations || [];
+      const clipNames = clips.map((c) => c.name);
+      animDebug.textContent = clipNames.length > 0 ? 'Klip: ' + clipNames.join(', ') : 'Klip: -';
 
-        const idleClip = findClip(clips, ['idle', 'stand', 'hold']) || clips[0] || null;
-        const shootClip = findClip(clips, ['fire', 'shoot', 'attack', 'punch', 'shot']) || clips[1] || null;
-        const reloadClip = findClip(clips, ['reload', 'mag', 'clip']) || clips[2] || null;
+      const idleClip = findClip(clips, ['idle', 'stand', 'hold']) || clips[0] || null;
+      const shootClip = findClip(clips, ['fire', 'shoot', 'attack', 'shot']) || clips[1] || null;
+      const reloadClip = findClip(clips, ['reload', 'mag', 'clip']) || clips[2] || null;
 
-        const actions = {
-          idle: idleClip ? mixer.clipAction(idleClip) : null,
-          shoot: shootClip ? mixer.clipAction(shootClip) : null,
-          reload: reloadClip ? mixer.clipAction(reloadClip) : null
-        };
+      const actions = {
+        idle: idleClip ? mixer.clipAction(idleClip) : null,
+        shoot: shootClip ? mixer.clipAction(shootClip) : null,
+        reload: reloadClip ? mixer.clipAction(reloadClip) : null
+      };
 
-        if (actions.shoot) {
-          actions.shoot.setLoop(THREE.LoopOnce, 1);
-          actions.shoot.clampWhenFinished = false;
-        }
-        if (actions.reload) {
-          actions.reload.setLoop(THREE.LoopOnce, 1);
-          actions.reload.clampWhenFinished = false;
-        }
-        if (actions.idle) actions.idle.play();
-
-        mixer.addEventListener('finished', (e) => {
-          if (e.action === actions.reload) finishReload(key);
-          if (actions.idle) actions.idle.reset().fadeIn(0.1).play();
-        });
-
-        viewModels[key] = { obj, mixer, actions, clipNames, reloadClip };
-        if (key === currentEquip) updateHud();
-      });
-    }
-
-    loadViewModel('RiggedFpsArms.fbx', 'hands', 0.0034, baseModelPos.hands, [0.22, Math.PI / 2, 0]);
-    loadViewModel('FpsGlock.fbx', 'glock', 0.0035, baseModelPos.glock, [0, Math.PI / 2, 0]);
-    loadViewModel('FpsAKM.fbx', 'akm', 0.0035, baseModelPos.akm, [0, Math.PI / 2, 0]);
-
-    function playAnim(key, animType) {
-      const vm = viewModels[key];
-      if (!vm || !vm.actions[animType]) return;
-      if (vm.actions.idle && animType !== 'idle') vm.actions.idle.fadeOut(0.06);
-      vm.actions[animType].reset().setEffectiveWeight(1).fadeIn(0.05).play();
-    }
-
-    function equipWeapon(type) {
-      currentEquip = type;
-      isReloading = false;
-      reloadTimer = 0;
-      reloadStatus.style.display = 'none';
-      Object.entries(viewModels).forEach(([k, vm]) => {
-        if (!vm) return;
-        vm.obj.visible = (k === type);
-        vm.obj.position.copy(baseModelPos[k]);
-        if (k === type && vm.actions.idle) {
-          vm.mixer.stopAllAction();
-          vm.actions.idle.reset().play();
-        }
-      });
-      updateHud();
-      broadcastState();
-    }
-
-    // Pickup senjata di sekitar
-    const groundItems = [];
-    function spawnGroundWeapon(file, type, name, pos) {
-      const holder = new THREE.Group();
-      holder.position.set(...pos);
-      scene.add(holder);
-
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.35, 0.48, 24),
-        new THREE.MeshBasicMaterial({ color: 0xf1c40f, side: THREE.DoubleSide })
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.02;
-      holder.add(ring);
-
-      loader.load(file, (obj) => {
-        prepMesh(obj);
-        obj.scale.setScalar(0.0038);
-        obj.position.y = 0.25;
-        obj.rotation.z = Math.PI / 2;
-        holder.add(obj);
-      });
-
-      groundItems.push({ type, name, holder, active: true });
-    }
-
-    spawnGroundWeapon('Glock19.fbx', 'glock', 'Glock 19', [-1.8, 0, 1.5]);
-    spawnGroundWeapon('AKM.fbx', 'akm', 'AKM', [1.8, 0, 1.5]);
-
-    const pickupBtn = document.getElementById('pickupBtn');
-    let nearbyItem = null;
-
-    pickupBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!nearbyItem || !nearbyItem.active) return;
-
-      const prevWeapon = currentEquip;
-      const dropPos = nearbyItem.holder.position.clone();
-
-      equipWeapon(nearbyItem.type);
-      nearbyItem.active = false;
-      nearbyItem.holder.visible = false;
-
-      if (prevWeapon === 'glock' || prevWeapon === 'akm') {
-        const oldItem = groundItems.find((it) => it.type === prevWeapon);
-        if (oldItem) {
-          oldItem.holder.position.copy(dropPos);
-          oldItem.holder.visible = true;
-          oldItem.active = true;
-        }
+      if (actions.shoot) {
+        actions.shoot.setLoop(THREE.LoopOnce, 1);
+        actions.shoot.clampWhenFinished = false;
       }
-      pickupBtn.style.display = 'none';
-    }, { passive: false });
+      if (actions.reload) {
+        actions.reload.setLoop(THREE.LoopOnce, 1);
+        actions.reload.clampWhenFinished = false;
+      }
+      if (actions.idle) actions.idle.play();
 
-    function finishReload(weaponKey) {
-      if (weaponKey !== currentEquip) return;
+      mixer.addEventListener('finished', (e) => {
+        if (e.action === actions.reload) finishReload();
+        if (actions.idle) actions.idle.reset().fadeIn(0.1).play();
+      });
+
+      pistolVm = { obj, mixer, actions, reloadClip };
+    });
+
+    function playPistolAnim(type) {
+      if (!pistolVm || !pistolVm.actions[type]) return;
+      if (pistolVm.actions.idle && type !== 'idle') pistolVm.actions.idle.fadeOut(0.06);
+      pistolVm.actions[type].reset().setEffectiveWeight(1).fadeIn(0.05).play();
+    }
+
+    function finishReload() {
       isReloading = false;
       reloadTimer = 0;
-      ammoState[currentEquip] = weaponConfig[currentEquip].maxAmmo;
+      ammo = maxAmmo;
       reloadStatus.style.display = 'none';
       updateHud();
     }
 
     function startReload() {
-      if (isReloading) return;
-      const cfg = weaponConfig[currentEquip];
-      if (cfg.maxAmmo === null || ammoState[currentEquip] >= cfg.maxAmmo) return;
+      if (isReloading || ammo >= maxAmmo) return;
       isReloading = true;
       reloadStatus.style.display = 'block';
-      const vm = viewModels[currentEquip];
-      if (vm && vm.actions.reload) {
-        playAnim(currentEquip, 'reload');
-        reloadTimer = (vm.reloadClip ? vm.reloadClip.duration : cfg.reloadTime) + 0.1;
+      if (pistolVm && pistolVm.actions.reload) {
+        playPistolAnim('reload');
+        reloadTimer = (pistolVm.reloadClip ? pistolVm.reloadClip.duration : reloadTime) + 0.1;
       } else {
-        reloadTimer = cfg.reloadTime;
+        reloadTimer = reloadTime;
       }
     }
 
@@ -485,19 +365,19 @@
       startReload();
     }, { passive: false });
 
-    // PeerJS Multiplayer
+    // PeerJS Multiplayer Baku Tembak
     let peer = null;
     const connections = [];
     const remotePlayers = {};
     const mpStatus = document.getElementById('mpStatus');
     const roomInput = document.getElementById('roomInput');
 
-    function ensureRemotePlayer(peerId, x = 0, y = 1.2, z = -5) {
+    function ensureRemotePlayer(peerId, x = 0, y = 1.2, z = -4) {
       if (!peerId || peerId === (peer && peer.id)) return null;
       if (!remotePlayers[peerId]) {
         const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.7, 1.6, 0.7),
-          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true })
+          new THREE.BoxGeometry(0.75, 1.6, 0.75),
+          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true, transparent: true, opacity: 0.85 })
         );
         mesh.position.set(x, y, z);
         mesh.userData.peerId = peerId;
@@ -525,14 +405,15 @@
             m.position.set(msg.x, msg.y, msg.z);
             m.rotation.y = msg.yaw;
           }
-        } else if (msg.type === 'shoot') {
-          showBanner('Teman menembak!');
         } else if (msg.type === 'hit') {
-          myHp = Math.max(0, myHp - msg.dmg);
-          shakeIntensity = 0.06;
+          // 1 tembakan kena = -5 HP pada pemain yang tertembak
+          const dmg = msg.dmg || damagePerShot;
+          myHp = Math.max(0, myHp - dmg);
           updateHud();
+          shakeIntensity = 0.05;
+          showBanner(`Kena tembak! -${dmg} HP`);
           if (myHp === 0) {
-            showBanner('Kamu KO! Respawn HP 100');
+            showBanner('HP habis! Respawn 100 HP');
             myHp = 100;
             updateHud();
           }
@@ -561,9 +442,7 @@
       peer.on('error', () => showBanner('Gagal koneksi PeerJS'));
     }
 
-    document.getElementById('hostBtn').addEventListener('click', () => {
-      initPeer();
-    });
+    document.getElementById('hostBtn').addEventListener('click', () => initPeer());
 
     document.getElementById('joinBtn').addEventListener('click', () => {
       const targetId = roomInput.value.trim();
@@ -585,8 +464,7 @@
         x: camera.position.x,
         y: camera.position.y,
         z: camera.position.z,
-        yaw: camera.rotation.y,
-        weapon: currentEquip
+        yaw: camera.rotation.y
       };
       for (const c of connections) {
         if (c.open) c.send(payload);
@@ -628,26 +506,19 @@
 
     const raycaster = new THREE.Raycaster();
     function shoot() {
-      const cfg = weaponConfig[currentEquip];
-      if (cfg.maxAmmo !== null) {
-        if (ammoState[currentEquip] <= 0) {
-          startReload();
-          return;
-        }
-        ammoState[currentEquip]--;
-        updateHud();
-        if (ammoState[currentEquip] === 0) startReload();
+      if (ammo <= 0) {
+        startReload();
+        return;
       }
+      ammo--;
+      updateHud();
+      if (ammo === 0) startReload();
 
-      playAnim(currentEquip, 'shoot');
-      shakeIntensity = cfg.shake;
-
-      for (const c of connections) {
-        if (c.open) c.send({ type: 'shoot' });
-      }
+      playPistolAnim('shoot');
+      shakeIntensity = 0.032;
 
       raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      raycaster.far = currentEquip === 'hands' ? 2.6 : 100;
+      raycaster.far = 100;
 
       const enemyMeshes = Object.values(remotePlayers);
       const enemyHits = raycaster.intersectObjects(enemyMeshes, false);
@@ -655,16 +526,9 @@
         const hitPeerId = enemyHits[0].object.userData.peerId;
         const targetConn = connections.find((c) => c.peer === hitPeerId);
         if (targetConn && targetConn.open) {
-          targetConn.send({ type: 'hit', dmg: cfg.dmg });
+          targetConn.send({ type: 'hit', dmg: damagePerShot });
         }
-        showBanner(`Kena teman! -${cfg.dmg} HP`);
-      }
-
-      const boxHits = raycaster.intersectObjects(targets, false);
-      if (boxHits.length > 0) {
-        const b = boxHits[0].object;
-        b.material.color.setHex(0x2ecc71);
-        setTimeout(() => b.material.color.setHex(0xe74c3c), 180);
+        showBanner(`Kena teman! -${damagePerShot} HP`);
       }
     }
 
@@ -677,9 +541,7 @@
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
 
-      Object.values(viewModels).forEach((vm) => {
-        if (vm && vm.mixer) vm.mixer.update(dt);
-      });
+      if (pistolVm && pistolVm.mixer) pistolVm.mixer.update(dt);
 
       const isMoving = Math.abs(tiltStrafeX) > 0.05;
       if (isMoving) {
@@ -700,23 +562,21 @@
 
       if (isReloading) {
         reloadTimer -= dt;
-        if (reloadTimer <= 0) finishReload(currentEquip);
+        if (reloadTimer <= 0) finishReload();
       }
 
       if (fireCooldown > 0) fireCooldown -= dt;
       if (isFiring && !isReloading && fireCooldown <= 0) {
         shoot();
-        fireCooldown = weaponConfig[currentEquip].fireRate;
+        fireCooldown = fireRate;
       }
 
-      const activeVm = viewModels[currentEquip];
-      if (activeVm && activeVm.obj) {
-        const base = baseModelPos[currentEquip];
-        const bobAmp = isMoving ? 0.009 : 0.002;
-        activeVm.obj.position.set(
-          base.x + Math.cos(bobTimer * 0.5) * bobAmp,
-          base.y + Math.abs(Math.sin(bobTimer)) * bobAmp,
-          base.z
+      if (pistolVm && pistolVm.obj) {
+        const bobAmp = isMoving ? 0.007 : 0.0015;
+        pistolVm.obj.position.set(
+          basePistolPos.x + Math.cos(bobTimer * 0.5) * bobAmp,
+          basePistolPos.y + Math.abs(Math.sin(bobTimer)) * bobAmp,
+          basePistolPos.z
         );
       }
 
@@ -730,26 +590,6 @@
       } else {
         shakeIntensity = 0;
         shakeGroup.position.set(0, 0, 0);
-      }
-
-      nearbyItem = null;
-      for (const item of groundItems) {
-        if (!item.active) continue;
-        item.holder.children.forEach((c, idx) => {
-          if (idx > 0) c.rotation.y += 1.5 * dt;
-        });
-        const dist = Math.hypot(
-          camera.position.x - item.holder.position.x,
-          camera.position.z - item.holder.position.z
-        );
-        if (dist < 2.2) nearbyItem = item;
-      }
-
-      if (nearbyItem) {
-        pickupBtn.style.display = 'block';
-        pickupBtn.textContent = (currentEquip === 'hands' ? 'AMBIL ' : 'TUKAR KE ') + nearbyItem.name.toUpperCase();
-      } else {
-        pickupBtn.style.display = 'none';
       }
 
       netSyncTimer += dt;
