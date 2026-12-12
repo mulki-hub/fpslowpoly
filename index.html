@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Live Camera FPS (Motion + PeerJS)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #000; font-family: sans-serif; touch-action: none;
+    }
+
+    #camVideo {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; z-index: 1; background: #000;
+    }
+    canvas {
+      position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    }
+
+    #startScreen {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(12, 16, 24, 0.95); color: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 20px;
+    }
+    #startBtn {
+      margin-top: 16px; padding: 14px 32px; font-size: 17px; font-weight: bold;
+      background: #2ecc71; color: #111; border: none; border-radius: 10px;
+    }
+    #rotateWarning {
+      display: none; position: fixed; inset: 0; z-index: 200;
+      background: #111; color: #fff; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; font-size: 18px; font-weight: bold;
+    }
+    @media screen and (orientation: portrait) {
+      #rotateWarning { display: flex; }
+    }
+
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; z-index: 12;
+      width: 12px; height: 12px; margin: -6px 0 0 -6px;
+      border: 2px solid rgba(255, 255, 255, 0.9); border-radius: 50%;
+      pointer-events: none;
+    }
+    #topHud {
+      position: fixed; top: 10px; right: 12px; z-index: 20;
+      background: rgba(0, 0, 0, 0.6); color: #fff;
+      padding: 6px 11px; border-radius: 8px; font-size: 12px; font-weight: bold;
+      text-align: right; line-height: 1.4;
+    }
+    #animDebug {
+      font-size: 10px; font-weight: normal; color: #a3e4d7; margin-top: 2px;
+    }
+    #mpBar {
+      position: fixed; top: 10px; left: 12px; z-index: 25;
+      background: rgba(0, 0, 0, 0.65); color: #fff;
+      padding: 6px 10px; border-radius: 8px; font-size: 11px;
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: 62%;
+    }
+    #roomInput {
+      width: 96px; padding: 4px 6px; border-radius: 5px; border: none;
+      font-size: 11px; user-select: text; -webkit-user-select: text;
+    }
+    .mpBtn {
+      padding: 4px 8px; border-radius: 5px; border: none; font-size: 11px;
+      font-weight: bold; background: #3498db; color: #fff;
+    }
+    #reloadStatus, #bannerMsg {
+      display: none; position: fixed; left: 50%; transform: translateX(-50%);
+      z-index: 30; background: rgba(0, 0, 0, 0.78); color: #f1c40f;
+      padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: bold;
+    }
+    #reloadStatus { top: 44%; }
+    #bannerMsg { top: 54px; color: #ff6b6b; }
+
+    .actionBtn {
+      position: fixed; z-index: 22; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: bold; color: #fff; border: 2px solid rgba(255, 255, 255, 0.5);
+    }
+    #fireBtn {
+      bottom: 24px; right: 26px; width: 82px; height: 82px;
+      background: rgba(231, 76, 60, 0.84); font-size: 13px;
+    }
+    #fireBtn.active { background: rgba(231, 76, 60, 1); transform: scale(0.95); }
+    #jumpBtn {
+      bottom: 118px; right: 32px; width: 56px; height: 56px;
+      background: rgba(52, 152, 219, 0.78); font-size: 11px;
+    }
+    #reloadBtn {
+      bottom: 32px; right: 120px; width: 56px; height: 56px;
+      background: rgba(243, 156, 18, 0.9); font-size: 11px; color: #111;
+    }
+    #pickupBtn {
+      display: none; position: fixed; bottom: 32px; left: 32px;
+      z-index: 26; padding: 11px 18px; border-radius: 10px;
+      background: #f1c40f; color: #111; font-weight: bold; font-size: 13px;
+      border: 2px solid #fff;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <div id="rotateWarning">Putar HP ke posisi Lanskap (Miring) untuk bermain</div>
+
+  <div id="startScreen">
+    <h2>LIVE CAMERA FPS (MOTION + PEERJS)</h2>
+    <p style="margin-top:8px; font-size:13px; opacity:0.85; max-width:420px;">
+      Arahkan & gerakkan HP untuk membidik dan bergeser. Main bareng teman lewat kode PeerJS.
+    </p>
+    <button id="startBtn">MULAI MAIN</button>
+  </div>
+
+  <video id="camVideo" autoplay playsinline muted></video>
+  <div id="crosshair"></div>
+
+  <div id="mpBar">
+    <span id="mpStatus">Offline</span>
+    <input id="roomInput" type="text" placeholder="Kode room..." />
+    <button id="hostBtn" class="mpBtn">Buat Room</button>
+    <button id="joinBtn" class="mpBtn" style="background:#2ecc71; color:#111;">Gabung</button>
+  </div>
+
+  <div id="topHud">
+    <div id="hpText">HP: 100</div>
+    <div id="weaponText">Senjata: Tangan Kosong</div>
+    <div id="ammoText">Peluru: -</div>
+    <div id="animDebug">Animasi: memuat...</div>
+  </div>
+
+  <div id="reloadStatus">RELOADING...</div>
+  <div id="bannerMsg"></div>
+
+  <div id="fireBtn" class="actionBtn">TEMBAK</div>
+  <div id="jumpBtn" class="actionBtn">LOMPAT</div>
+  <div id="reloadBtn" class="actionBtn">RELOAD</div>
+  <button id="pickupBtn">AMBIL SENJATA</button>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+    const camVideo = document.getElementById('camVideo');
+    const startScreen = document.getElementById('startScreen');
+
+    let motionEnabled = false;
+    let baseYaw = null;
+    let basePitch = null;
+    let tiltStrafeX = 0;
+
+    async function enableMotionSensor() {
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res === 'granted') motionEnabled = true;
+        } else if ('DeviceOrientationEvent' in window) {
+          motionEnabled = true;
+        }
+      } catch (e) {}
+    }
+
+    document.getElementById('startBtn').addEventListener('click', async () => {
+      startScreen.style.display = 'none';
+      try {
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape');
+        }
+      } catch (e) {}
+
+      await enableMotionSensor();
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        camVideo.srcObject = stream;
+      } catch (err) {
+        showBanner('Kamera tidak dapat diakses (cek izin browser/HTTPS)');
+      }
+    });
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.03, 150);
+    camera.rotation.order = 'YXZ';
+    camera.position.set(0, 1.7, 5);
+    scene.add(camera);
+
+    const shakeGroup = new THREE.Group();
+    camera.add(shakeGroup);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setClearColor(0x000000, 0);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
+    const dirLight = new THREE.DirectionalLight(0xfff5d6, 1.4);
+    dirLight.position.set(8, 16, 10);
+    scene.add(dirLight);
+
+    // Target latihan
+    const targets = [];
+    const targetGeo = new THREE.BoxGeometry(1.0, 1.2, 1.0);
+    for (let i = 0; i < 4; i++) {
+      const box = new THREE.Mesh(
+        targetGeo,
+        new THREE.MeshStandardMaterial({ color: 0xe74c3c, flatShading: true, transparent: true, opacity: 0.85 })
+      );
+      box.position.set((i - 1.5) * 3, 1.2, -7);
+      scene.add(box);
+      targets.push(box);
+    }
+
+    // Sensor gerak HP (orientasi kompas/kemiringan di mode lanskap)
+    function angleDiff(a, b) {
+      let d = ((a - b + 540) % 360) - 180;
+      return d;
+    }
+
+    window.addEventListener('deviceorientation', (e) => {
+      if (!motionEnabled) return;
+      if (e.alpha === null || e.beta === null || e.gamma === null) return;
+
+      if (baseYaw === null) {
+        baseYaw = e.alpha;
+        basePitch = e.gamma;
+      }
+
+      const deltaYaw = THREE.MathUtils.degToRad(angleDiff(baseYaw, e.alpha));
+      // Di posisi lanskap, gamma merepresentasikan anggukan atas/bawah
+      const deltaPitch = THREE.MathUtils.degToRad(angleDiff(e.gamma, basePitch));
+
+      camera.rotation.y = THREE.MathUtils.lerp(camera.rotation.y, deltaYaw, 0.22);
+      camera.rotation.x = THREE.MathUtils.lerp(
+        camera.rotation.x,
+        THREE.MathUtils.clamp(deltaPitch, -Math.PI / 2.3, Math.PI / 2.3),
+        0.22
+      );
+
+      // Kemiringan beta dipakai untuk geser kiri/kanan ringan saat HP dimiringkan
+      const deadzone = 10;
+      if (Math.abs(e.beta) > deadzone) {
+        const clamped = THREE.MathUtils.clamp((Math.abs(e.beta) - deadzone) / 25, 0, 1);
+        tiltStrafeX = (e.beta > 0 ? 1 : -1) * clamped;
+      } else {
+        tiltStrafeX = 0;
+      }
+    });
+
+    // Konfigurasi senjata
+    const weaponConfig = {
+      hands: { name: 'Tangan Kosong', maxAmmo: null, reloadTime: 0, fireRate: 0.45, shake: 0.015, dmg: 15 },
+      glock: { name: 'Glock 19', maxAmmo: 15, reloadTime: 1.4, fireRate: 0.28, shake: 0.032, dmg: 25 },
+      akm:   { name: 'AKM', maxAmmo: 30, reloadTime: 2.0, fireRate: 0.13, shake: 0.05, dmg: 20 }
+    };
+    const ammoState = { glock: 15, akm: 30 };
+    let currentEquip = 'hands';
+    let myHp = 100;
+    let isReloading = false;
+    let reloadTimer = 0;
+    let shakeIntensity = 0;
+
+    const hpText = document.getElementById('hpText');
+    const weaponText = document.getElementById('weaponText');
+    const ammoText = document.getElementById('ammoText');
+    const animDebug = document.getElementById('animDebug');
+    const reloadStatus = document.getElementById('reloadStatus');
+    const bannerMsg = document.getElementById('bannerMsg');
+
+    let bannerTimeout = null;
+    function showBanner(msg) {
+      bannerMsg.textContent = msg;
+      bannerMsg.style.display = 'block';
+      clearTimeout(bannerTimeout);
+      bannerTimeout = setTimeout(() => { bannerMsg.style.display = 'none'; }, 1800);
+    }
+
+    function updateHud() {
+      const cfg = weaponConfig[currentEquip];
+      hpText.textContent = `HP: ${myHp}`;
+      weaponText.textContent = 'Senjata: ' + cfg.name;
+      ammoText.textContent = cfg.maxAmmo === null ? 'Peluru: -' : `Peluru: ${ammoState[currentEquip]} / ${cfg.maxAmmo}`;
+
+      const vm = viewModels[currentEquip];
+      animDebug.textContent = (vm && vm.clipNames.length > 0)
+        ? 'Klip: ' + vm.clipNames.join(', ')
+        : 'Klip: -';
+    }
+
+    // Loader FBX + Animasi Bawaan
+    const loader = new FBXLoader();
+    const viewModels = { hands: null, glock: null, akm: null };
+    const baseModelPos = {
+      hands: new THREE.Vector3(0.0, -0.26, -0.32),
+      glock: new THREE.Vector3(0.03, -0.17, -0.30),
+      akm:   new THREE.Vector3(0.04, -0.18, -0.32)
+    };
+
+    function prepMesh(obj) {
+      obj.traverse((c) => {
+        if (c.isMesh && c.material) {
+          c.material.flatShading = true;
+          c.material.needsUpdate = true;
+        }
+      });
+    }
+
+    function findClip(clips, keywords) {
+      for (const kw of keywords) {
+        const found = clips.find((c) => c.name.toLowerCase().includes(kw));
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function loadViewModel(file, key, scale, posVec, rotArr) {
+      loader.load(file, (obj) => {
+        prepMesh(obj);
+        obj.scale.setScalar(scale);
+        obj.position.copy(posVec);
+        obj.rotation.set(...rotArr);
+        obj.visible = (key === currentEquip);
+        shakeGroup.add(obj);
+
+        const mixer = new THREE.AnimationMixer(obj);
+        const clips = obj.animations || [];
+        const clipNames = clips.map((c) => c.name);
+
+        const idleClip = findClip(clips, ['idle', 'stand', 'hold']) || clips[0] || null;
+        const shootClip = findClip(clips, ['fire', 'shoot', 'attack', 'punch', 'shot']) || clips[1] || null;
+        const reloadClip = findClip(clips, ['reload', 'mag', 'clip']) || clips[2] || null;
+
+        const actions = {
+          idle: idleClip ? mixer.clipAction(idleClip) : null,
+          shoot: shootClip ? mixer.clipAction(shootClip) : null,
+          reload: reloadClip ? mixer.clipAction(reloadClip) : null
+        };
+
+        if (actions.shoot) {
+          actions.shoot.setLoop(THREE.LoopOnce, 1);
+          actions.shoot.clampWhenFinished = false;
+        }
+        if (actions.reload) {
+          actions.reload.setLoop(THREE.LoopOnce, 1);
+          actions.reload.clampWhenFinished = false;
+        }
+        if (actions.idle) actions.idle.play();
+
+        mixer.addEventListener('finished', (e) => {
+          if (e.action === actions.reload) finishReload(key);
+          if (actions.idle) actions.idle.reset().fadeIn(0.1).play();
+        });
+
+        viewModels[key] = { obj, mixer, actions, clipNames, reloadClip };
+        if (key === currentEquip) updateHud();
+      });
+    }
+
+    loadViewModel('RiggedFpsArms.fbx', 'hands', 0.0034, baseModelPos.hands, [0.22, Math.PI / 2, 0]);
+    loadViewModel('FpsGlock.fbx', 'glock', 0.0035, baseModelPos.glock, [0, Math.PI / 2, 0]);
+    loadViewModel('FpsAKM.fbx', 'akm', 0.0035, baseModelPos.akm, [0, Math.PI / 2, 0]);
+
+    function playAnim(key, animType) {
+      const vm = viewModels[key];
+      if (!vm || !vm.actions[animType]) return;
+      if (vm.actions.idle && animType !== 'idle') vm.actions.idle.fadeOut(0.06);
+      vm.actions[animType].reset().setEffectiveWeight(1).fadeIn(0.05).play();
+    }
+
+    function equipWeapon(type) {
+      currentEquip = type;
+      isReloading = false;
+      reloadTimer = 0;
+      reloadStatus.style.display = 'none';
+      Object.entries(viewModels).forEach(([k, vm]) => {
+        if (!vm) return;
+        vm.obj.visible = (k === type);
+        vm.obj.position.copy(baseModelPos[k]);
+        if (k === type && vm.actions.idle) {
+          vm.mixer.stopAllAction();
+          vm.actions.idle.reset().play();
+        }
+      });
+      updateHud();
+      broadcastState();
+    }
+
+    // Pickup senjata di sekitar
+    const groundItems = [];
+    function spawnGroundWeapon(file, type, name, pos) {
+      const holder = new THREE.Group();
+      holder.position.set(...pos);
+      scene.add(holder);
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.35, 0.48, 24),
+        new THREE.MeshBasicMaterial({ color: 0xf1c40f, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+      holder.add(ring);
+
+      loader.load(file, (obj) => {
+        prepMesh(obj);
+        obj.scale.setScalar(0.0038);
+        obj.position.y = 0.25;
+        obj.rotation.z = Math.PI / 2;
+        holder.add(obj);
+      });
+
+      groundItems.push({ type, name, holder, active: true });
+    }
+
+    spawnGroundWeapon('Glock19.fbx', 'glock', 'Glock 19', [-1.8, 0, 1.5]);
+    spawnGroundWeapon('AKM.fbx', 'akm', 'AKM', [1.8, 0, 1.5]);
+
+    const pickupBtn = document.getElementById('pickupBtn');
+    let nearbyItem = null;
+
+    pickupBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!nearbyItem || !nearbyItem.active) return;
+
+      const prevWeapon = currentEquip;
+      const dropPos = nearbyItem.holder.position.clone();
+
+      equipWeapon(nearbyItem.type);
+      nearbyItem.active = false;
+      nearbyItem.holder.visible = false;
+
+      if (prevWeapon === 'glock' || prevWeapon === 'akm') {
+        const oldItem = groundItems.find((it) => it.type === prevWeapon);
+        if (oldItem) {
+          oldItem.holder.position.copy(dropPos);
+          oldItem.holder.visible = true;
+          oldItem.active = true;
+        }
+      }
+      pickupBtn.style.display = 'none';
+    }, { passive: false });
+
+    function finishReload(weaponKey) {
+      if (weaponKey !== currentEquip) return;
+      isReloading = false;
+      reloadTimer = 0;
+      ammoState[currentEquip] = weaponConfig[currentEquip].maxAmmo;
+      reloadStatus.style.display = 'none';
+      updateHud();
+    }
+
+    function startReload() {
+      if (isReloading) return;
+      const cfg = weaponConfig[currentEquip];
+      if (cfg.maxAmmo === null || ammoState[currentEquip] >= cfg.maxAmmo) return;
+      isReloading = true;
+      reloadStatus.style.display = 'block';
+      const vm = viewModels[currentEquip];
+      if (vm && vm.actions.reload) {
+        playAnim(currentEquip, 'reload');
+        reloadTimer = (vm.reloadClip ? vm.reloadClip.duration : cfg.reloadTime) + 0.1;
+      } else {
+        reloadTimer = cfg.reloadTime;
+      }
+    }
+
+    document.getElementById('reloadBtn').addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startReload();
+    }, { passive: false });
+
+    // PeerJS Multiplayer
+    let peer = null;
+    const connections = [];
+    const remotePlayers = {};
+    const mpStatus = document.getElementById('mpStatus');
+    const roomInput = document.getElementById('roomInput');
+
+    function ensureRemotePlayer(peerId, x = 0, y = 1.2, z = -5) {
+      if (!peerId || peerId === (peer && peer.id)) return null;
+      if (!remotePlayers[peerId]) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.7, 1.6, 0.7),
+          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true })
+        );
+        mesh.position.set(x, y, z);
+        mesh.userData.peerId = peerId;
+        scene.add(mesh);
+        remotePlayers[peerId] = mesh;
+      }
+      return remotePlayers[peerId];
+    }
+
+    function attachConn(conn) {
+      if (connections.some((c) => c.peer === conn.peer)) return;
+      connections.push(conn);
+
+      conn.on('open', () => {
+        mpStatus.textContent = 'Terhubung';
+        mpStatus.style.color = '#2ecc71';
+        ensureRemotePlayer(conn.peer);
+        broadcastState();
+      });
+
+      conn.on('data', (msg) => {
+        if (msg.type === 'state') {
+          const m = ensureRemotePlayer(conn.peer, msg.x, msg.y, msg.z);
+          if (m) {
+            m.position.set(msg.x, msg.y, msg.z);
+            m.rotation.y = msg.yaw;
+          }
+        } else if (msg.type === 'shoot') {
+          showBanner('Teman menembak!');
+        } else if (msg.type === 'hit') {
+          myHp = Math.max(0, myHp - msg.dmg);
+          shakeIntensity = 0.06;
+          updateHud();
+          if (myHp === 0) {
+            showBanner('Kamu KO! Respawn HP 100');
+            myHp = 100;
+            updateHud();
+          }
+        }
+      });
+
+      conn.on('close', () => {
+        if (remotePlayers[conn.peer]) {
+          scene.remove(remotePlayers[conn.peer]);
+          delete remotePlayers[conn.peer];
+        }
+      });
+    }
+
+    function initPeer(onReady) {
+      if (peer) peer.destroy();
+      mpStatus.textContent = 'Membuat ID...';
+      peer = new Peer();
+      peer.on('open', (id) => {
+        roomInput.value = id;
+        mpStatus.textContent = 'ID: ' + id.slice(0, 6);
+        mpStatus.style.color = '#f1c40f';
+        if (onReady) onReady(id);
+      });
+      peer.on('connection', (conn) => attachConn(conn));
+      peer.on('error', () => showBanner('Gagal koneksi PeerJS'));
+    }
+
+    document.getElementById('hostBtn').addEventListener('click', () => {
+      initPeer();
+    });
+
+    document.getElementById('joinBtn').addEventListener('click', () => {
+      const targetId = roomInput.value.trim();
+      if (!targetId) return showBanner('Masukkan kode room dulu');
+      if (!peer || !peer.open) {
+        initPeer(() => {
+          const conn = peer.connect(targetId);
+          attachConn(conn);
+        });
+      } else {
+        const conn = peer.connect(targetId);
+        attachConn(conn);
+      }
+    });
+
+    function broadcastState() {
+      const payload = {
+        type: 'state',
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        yaw: camera.rotation.y,
+        weapon: currentEquip
+      };
+      for (const c of connections) {
+        if (c.open) c.send(payload);
+      }
+    }
+
+    // Tombol Tembak & Lompat
+    let isFiring = false;
+    let fireCooldown = 0;
+    const fireBtn = document.getElementById('fireBtn');
+
+    fireBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      isFiring = true;
+      fireBtn.classList.add('active');
+    }, { passive: false });
+
+    fireBtn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      isFiring = false;
+      fireBtn.classList.remove('active');
+    });
+    fireBtn.addEventListener('touchcancel', () => {
+      isFiring = false;
+      fireBtn.classList.remove('active');
+    });
+
+    let velY = 0;
+    let canJump = true;
+    document.getElementById('jumpBtn').addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (canJump) {
+        velY = 6.5;
+        canJump = false;
+      }
+    }, { passive: false });
+
+    const raycaster = new THREE.Raycaster();
+    function shoot() {
+      const cfg = weaponConfig[currentEquip];
+      if (cfg.maxAmmo !== null) {
+        if (ammoState[currentEquip] <= 0) {
+          startReload();
+          return;
+        }
+        ammoState[currentEquip]--;
+        updateHud();
+        if (ammoState[currentEquip] === 0) startReload();
+      }
+
+      playAnim(currentEquip, 'shoot');
+      shakeIntensity = cfg.shake;
+
+      for (const c of connections) {
+        if (c.open) c.send({ type: 'shoot' });
+      }
+
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      raycaster.far = currentEquip === 'hands' ? 2.6 : 100;
+
+      const enemyMeshes = Object.values(remotePlayers);
+      const enemyHits = raycaster.intersectObjects(enemyMeshes, false);
+      if (enemyHits.length > 0) {
+        const hitPeerId = enemyHits[0].object.userData.peerId;
+        const targetConn = connections.find((c) => c.peer === hitPeerId);
+        if (targetConn && targetConn.open) {
+          targetConn.send({ type: 'hit', dmg: cfg.dmg });
+        }
+        showBanner(`Kena teman! -${cfg.dmg} HP`);
+      }
+
+      const boxHits = raycaster.intersectObjects(targets, false);
+      if (boxHits.length > 0) {
+        const b = boxHits[0].object;
+        b.material.color.setHex(0x2ecc71);
+        setTimeout(() => b.material.color.setHex(0xe74c3c), 180);
+      }
+    }
+
+    const clock = new THREE.Clock();
+    const rightVec = new THREE.Vector3();
+    let bobTimer = 0;
+    let netSyncTimer = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      Object.values(viewModels).forEach((vm) => {
+        if (vm && vm.mixer) vm.mixer.update(dt);
+      });
+
+      const isMoving = Math.abs(tiltStrafeX) > 0.05;
+      if (isMoving) {
+        rightVec.set(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), camera.rotation.y).normalize();
+        camera.position.addScaledVector(rightVec, tiltStrafeX * 4.5 * dt);
+        bobTimer += dt * 9;
+      } else {
+        bobTimer += dt * 2;
+      }
+
+      velY -= 16 * dt;
+      camera.position.y += velY * dt;
+      if (camera.position.y <= 1.7) {
+        camera.position.y = 1.7;
+        velY = 0;
+        canJump = true;
+      }
+
+      if (isReloading) {
+        reloadTimer -= dt;
+        if (reloadTimer <= 0) finishReload(currentEquip);
+      }
+
+      if (fireCooldown > 0) fireCooldown -= dt;
+      if (isFiring && !isReloading && fireCooldown <= 0) {
+        shoot();
+        fireCooldown = weaponConfig[currentEquip].fireRate;
+      }
+
+      const activeVm = viewModels[currentEquip];
+      if (activeVm && activeVm.obj) {
+        const base = baseModelPos[currentEquip];
+        const bobAmp = isMoving ? 0.009 : 0.002;
+        activeVm.obj.position.set(
+          base.x + Math.cos(bobTimer * 0.5) * bobAmp,
+          base.y + Math.abs(Math.sin(bobTimer)) * bobAmp,
+          base.z
+        );
+      }
+
+      if (shakeIntensity > 0.0005) {
+        shakeGroup.position.set(
+          (Math.random() - 0.5) * shakeIntensity,
+          (Math.random() - 0.5) * shakeIntensity,
+          0
+        );
+        shakeIntensity = THREE.MathUtils.lerp(shakeIntensity, 0, Math.min(1, dt * 22));
+      } else {
+        shakeIntensity = 0;
+        shakeGroup.position.set(0, 0, 0);
+      }
+
+      nearbyItem = null;
+      for (const item of groundItems) {
+        if (!item.active) continue;
+        item.holder.children.forEach((c, idx) => {
+          if (idx > 0) c.rotation.y += 1.5 * dt;
+        });
+        const dist = Math.hypot(
+          camera.position.x - item.holder.position.x,
+          camera.position.z - item.holder.position.z
+        );
+        if (dist < 2.2) nearbyItem = item;
+      }
+
+      if (nearbyItem) {
+        pickupBtn.style.display = 'block';
+        pickupBtn.textContent = (currentEquip === 'hands' ? 'AMBIL ' : 'TUKAR KE ') + nearbyItem.name.toUpperCase();
+      } else {
+        pickupBtn.style.display = 'none';
+      }
+
+      netSyncTimer += dt;
+      if (netSyncTimer >= 0.1) {
+        netSyncTimer = 0;
+        broadcastState();
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    updateHud();
+    animate();
+  </script>
+</body>
+</html>
