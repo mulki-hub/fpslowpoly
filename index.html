@@ -48,8 +48,8 @@
     #gameHud { display: none; }
     #gameHud.active { display: block; }
     #crosshair {
-      position: fixed; top: 50%; left: 50%; z-index: 12; width: 12px; height: 12px; margin: -6px 0 0 -6px;
-      border: 2px solid rgba(255,255,255,0.9); border-radius: 50%; pointer-events: none;
+      position: fixed; top: 50%; left: 50%; z-index: 12; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+      border: 2px solid rgba(255,255,255,0.95); border-radius: 50%; pointer-events: none;
     }
     #topRightHud {
       position: fixed; top: 10px; right: 12px; z-index: 20; background: rgba(0,0,0,0.6); color: #fff;
@@ -61,7 +61,7 @@
     }
     #msgBanner {
       display: none; position: fixed; top: 50px; left: 50%; transform: translateX(-50%); z-index: 30;
-      background: rgba(0,0,0,0.78); color: #ff6b6b; padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: bold;
+      background: rgba(0,0,0,0.82); color: #2ecc71; padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: bold;
     }
 
     .actBtn {
@@ -156,14 +156,14 @@
     const msgBanner = document.getElementById('msgBanner');
 
     let bannerTimer = null;
-    function showMsg(text) {
+    function showMsg(text, color = '#2ecc71') {
       msgBanner.textContent = text;
+      msgBanner.style.color = color;
       msgBanner.style.display = 'block';
       clearTimeout(bannerTimer);
-      bannerTimer = setTimeout(() => { msgBanner.style.display = 'none'; }, 1600);
+      bannerTimer = setTimeout(() => { msgBanner.style.display = 'none'; }, 1500);
     }
 
-    // Aktifkan Lanskap, Fullscreen, Kamera & Sensor Gerak HP
     let motionReady = false, baseYaw = null, basePitch = null, tiltX = 0;
 
     async function setupDeviceAndCamera() {
@@ -189,15 +189,14 @@
           });
         }
       } catch {
-        showMsg('Izin kamera belum aktif');
+        showMsg('Izin kamera belum aktif', '#ff6b6b');
       }
     }
 
-    // Three.js Scene + Pistol di Tengah-Bawah + Efek Tembak
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.03, 150);
     camera.rotation.order = 'YXZ';
-    camera.position.set(0, 1.7, 4);
+    camera.position.set(0, 1.7, 3);
     scene.add(camera);
 
     const shakeGroup = new THREE.Group();
@@ -215,17 +214,17 @@
     scene.add(dirLight);
 
     const muzzleFlash = new THREE.Mesh(
-      new THREE.SphereGeometry(0.035, 8, 8),
+      new THREE.SphereGeometry(0.03, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0xffd24c, transparent: true, opacity: 0.95 })
     );
-    muzzleFlash.position.set(0.01, -0.09, -0.56);
+    muzzleFlash.position.set(-0.04, -0.11, -0.55);
     muzzleFlash.visible = false;
     shakeGroup.add(muzzleFlash);
 
     let tracerLine = null, tracerTimer = 0;
     function spawnTracer(endPoint) {
       if (tracerLine) scene.remove(tracerLine);
-      const startPoint = new THREE.Vector3(0.01, -0.09, -0.55).applyMatrix4(camera.matrixWorld);
+      const startPoint = new THREE.Vector3(-0.04, -0.11, -0.54).applyMatrix4(camera.matrixWorld);
       const geo = new THREE.BufferGeometry().setFromPoints([startPoint, endPoint]);
       const mat = new THREE.LineBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.9 });
       tracerLine = new THREE.Line(geo, mat);
@@ -233,14 +232,15 @@
       tracerTimer = 0.06;
     }
 
-    const basePistolPos = new THREE.Vector3(0.01, -0.155, -0.32);
+    // Geser ke kiri (-0.065) agar posisi pistol lebih ke tengah-bawah layar
+    const basePistolPos = new THREE.Vector3(-0.065, -0.185, -0.34);
     let pistol = null, mixer = null, actions = {}, reloadClip = null;
 
     new FBXLoader().load('FpsGlock.fbx', (obj) => {
       obj.traverse((c) => {
         if (c.isMesh && c.material) { c.material.flatShading = true; c.material.needsUpdate = true; }
       });
-      obj.scale.setScalar(0.0027);
+      obj.scale.setScalar(0.0026);
       obj.position.copy(basePistolPos);
       obj.rotation.set(0, Math.PI / 2, 0);
       shakeGroup.add(obj);
@@ -303,12 +303,10 @@
 
     document.getElementById('reloadBtn').addEventListener('touchstart', (e) => { e.preventDefault(); startReload(); }, { passive: false });
 
-    // ========================================================
-    // FIREBASE REALTIME DATABASE MULTIPLAYER
-    // ========================================================
+    // Firebase Multiplayer
     const myId = 'P_' + Math.random().toString(36).slice(2, 9);
     let roomCode = null, isHost = false, pollHandle = null, inGame = false;
-    const remotePlayers = {}; // id -> mesh
+    const remotePlayers = {};
     const processedHits = new Set();
 
     const makeShortCode = () => {
@@ -331,16 +329,17 @@
     function ensureRemoteAvatar(id, p) {
       if (!id || id === myId) return null;
       if (!remotePlayers[id]) {
+        // Hitbox cukup besar agar lebih mudah kena di layar HP
         const mesh = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 1.7, 1.1),
-          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true, transparent: true, opacity: 0.82 })
+          new THREE.BoxGeometry(1.6, 2.0, 1.6),
+          new THREE.MeshStandardMaterial({ color: 0x3498db, flatShading: true, transparent: true, opacity: 0.75 })
         );
         mesh.userData.playerId = id;
         scene.add(mesh);
         remotePlayers[id] = mesh;
       }
       const m = remotePlayers[id];
-      m.position.set(p.x ?? 0, p.y ?? 1.7, p.z ?? -3.5);
+      m.position.set(p.x ?? 0, p.y ?? 1.7, p.z ?? -2.5);
       m.rotation.y = p.yaw ?? 0;
       return m;
     }
@@ -355,7 +354,6 @@
     async function pollRoom() {
       if (!roomCode) return;
       try {
-        // Kirim posisi kita sendiri
         await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PATCH', {
           x: Number(camera.position.x.toFixed(2)),
           y: Number(camera.position.y.toFixed(2)),
@@ -380,7 +378,6 @@
           connBadge.style.color = '#f1c40f';
         }
 
-        // Update avatar pemain lain
         activeIds.forEach((id) => {
           if (id !== myId) ensureRemoteAvatar(id, players[id]);
         });
@@ -391,14 +388,12 @@
           }
         });
 
-        // Cek apakah Host sudah memulai game
         if (roomData.started && !inGame) {
           inGame = true;
           topLeftHud.textContent = `Room: ${roomCode}`;
           showScreen('game');
         }
 
-        // Cek apakah ada tembakan yang mengenai kita
         const hits = roomData.hits?.[myId];
         if (hits) {
           for (const [hitKey, hitInfo] of Object.entries(hits)) {
@@ -408,9 +403,9 @@
             myHp = Math.max(0, myHp - dmg);
             shake = 0.05;
             refreshHud();
-            showMsg(`Kena tembak! -${dmg} HP`);
+            showMsg(`Kena tembak! -${dmg} HP`, '#ff6b6b');
             if (myHp === 0) {
-              showMsg('HP habis! Respawn 100 HP');
+              showMsg('HP habis! Respawn 100 HP', '#ff6b6b');
               myHp = 100;
               refreshHud();
             }
@@ -441,6 +436,7 @@
       await setupDeviceAndCamera();
       isHost = true;
       inGame = false;
+      camera.position.set(0, 1.7, 3);
       roomCode = makeShortCode();
       menuStatus.textContent = 'Membuat room di Firebase...';
 
@@ -449,7 +445,7 @@
           hostId: myId,
           started: false,
           players: {
-            [myId]: { x: 0, y: 1.7, z: 4, yaw: 0, ts: Date.now() }
+            [myId]: { x: 0, y: 1.7, z: 3, yaw: 0, ts: Date.now() }
           }
         });
         roomCodeBadge.textContent = roomCode;
@@ -477,9 +473,10 @@
         }
         isHost = false;
         inGame = false;
+        camera.position.set(0, 1.7, -2.5);
         roomCode = code;
         await fbFetch(`rooms/${roomCode}/players/${myId}`, 'PUT', {
-          x: 0, y: 1.7, z: 4, yaw: 0, ts: Date.now()
+          x: 0, y: 1.7, z: -2.5, yaw: 0, ts: Date.now()
         });
 
         roomCodeBadge.textContent = roomCode;
@@ -517,7 +514,6 @@
       showScreen('menu');
     });
 
-    // Tembak & Lompat
     let firing = false, fireCd = 0, velY = 0, canJump = true;
     const fireBtn = document.getElementById('fireBtn');
 
@@ -532,6 +528,37 @@
     }, { passive: false });
 
     const raycaster = new THREE.Raycaster();
+    const camDir = new THREE.Vector3();
+    const toEnemy = new THREE.Vector3();
+
+    function findHitEnemy() {
+      const entries = Object.entries(remotePlayers);
+      if (entries.length === 0) return null;
+
+      // 1. Cek raycast langsung dari tengah crosshair
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      const meshes = entries.map(([, m]) => m);
+      const directHits = raycaster.intersectObjects(meshes, false);
+      if (directHits.length > 0) {
+        return { id: directHits[0].object.userData.playerId, point: directHits[0].point };
+      }
+
+      // 2. Fallback: jika arah bidikan kamera cukup dekat ke arah avatar musuh di ruang 3D
+      camera.getWorldDirection(camDir);
+      for (const [id, m] of entries) {
+        toEnemy.subVectors(m.position, camera.position);
+        const dist = toEnemy.length();
+        if (dist > 0.1 && dist < 25) {
+          toEnemy.normalize();
+          const angle = camDir.angleTo(toEnemy);
+          if (angle < 0.28) { // toleransi bidik ~16 derajat
+            return { id, point: m.position.clone() };
+          }
+        }
+      }
+      return null;
+    }
+
     function shoot() {
       if (ammo <= 0) return startReload();
       ammo--;
@@ -544,24 +571,20 @@
       muzzleFlash.visible = true;
       setTimeout(() => { muzzleFlash.visible = false; }, 45);
 
-      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      const enemyMeshes = Object.values(remotePlayers);
-      const hits = raycaster.intersectObjects(enemyMeshes, false);
-      const endPt = hits.length > 0 ? hits[0].point : raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 18);
+      const hit = findHitEnemy();
+      const endPt = hit ? hit.point : camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(18));
       spawnTracer(endPt);
 
-      if (hits.length > 0 && roomCode) {
-        const targetId = hits[0].object.userData.playerId;
-        const hitId = 'H_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-        fbFetch(`rooms/${roomCode}/hits/${targetId}/${hitId}`, 'PUT', {
+      if (hit && roomCode) {
+        const hitKey = 'H_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        fbFetch(`rooms/${roomCode}/hits/${hit.id}/${hitKey}`, 'PUT', {
           from: myId,
           dmg: damagePerShot
         }).catch(() => {});
-        showMsg(`Kena! -${damagePerShot} HP`);
+        showMsg(`Kena! -${damagePerShot} HP`, '#2ecc71');
       }
     }
 
-    // Loop Utama
     const clock = new THREE.Clock(), rightVec = new THREE.Vector3();
     let bob = 0;
 
